@@ -1,0 +1,6 @@
+# 统一的行尾过滤规则（原来在后端子目录，现集中到根目录）
+# mvnw 是 shell 脚本，必须 LF，否则 Linux/Mac 下无法执行
+/mvnw text eol=lf
+# Windows 批处理必须是 CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
