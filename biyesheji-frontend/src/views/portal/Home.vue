@@ -18,14 +18,14 @@
           进入办公区
         </el-button>
         <el-button v-if="loggedIn" type="danger" link @click="logout">退出登录</el-button>
-        <el-button v-else type="primary" link @click="router.push('/login')">登录</el-button>
+        <el-button v-else type="primary" link @click="goLogin">登录</el-button>
       </div>
     </header>
 
     <el-alert v-if="!loggedIn" class="tip" type="info" :closable="false" show-icon>
       <template #title>
         当前为游客浏览：可查看商品与详情；分类、参数、标签筛选和关键词搜索需要登录后使用。
-        <el-button type="primary" link @click="router.push('/login')">去登录</el-button>
+        <el-button type="primary" link @click="goLogin">去登录</el-button>
       </template>
     </el-alert>
 
@@ -127,7 +127,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ApiError } from '@/api/http'
 import { categoryApi, type Category } from '@/api/category'
@@ -141,6 +141,7 @@ import { tagApi, type Tag } from '@/api/tag'
 import { userApi, type UserInfo } from '@/api/user'
 import { clearSession, getUserInfo, isBackOffice, isLoggedIn } from '@/utils/auth'
 
+const route = useRoute()
 const router = useRouter()
 
 const userInfo = ref<Partial<UserInfo>>(getUserInfo())
@@ -263,11 +264,16 @@ const onPageChange = (page: number) => {
   loadList()
 }
 
-// ---------------- 购物车入口 ----------------
+// ---------------- 登录 / 购物车入口 ----------------
+// 动作类操作被拦截时，登录成功后回跳当前页
+const goLogin = () => {
+  router.push({ path: '/login', query: { redirect: route.fullPath } })
+}
+
 const goCart = () => {
   if (!isLoggedIn()) {
     ElMessage.info('请先登录')
-    router.push('/login')
+    router.push({ path: '/login', query: { redirect: '/cart' } })
     return
   }
   router.push('/cart')
@@ -276,9 +282,9 @@ const goCart = () => {
 // ---------------- 用户操作 ----------------
 const selectCategory = async (cat: Category) => {
   if (!loggedIn.value) {
-    // 动作类操作约定：游客提示后跳登录页
+    // 动作类操作约定：游客提示后跳登录页（登录成功回跳当前页）
     ElMessage.warning('登录后才能按分类筛选商品')
-    router.push('/login')
+    goLogin()
     return
   }
   if (selectedCategoryId.value === cat.id) {
@@ -318,9 +324,9 @@ const searchTags = async (query: string) => {
 
 const doSearch = async () => {
   if (!loggedIn.value) {
-    // 动作类操作约定：游客提示后跳登录页
+    // 动作类操作约定：游客提示后跳登录页（登录成功回跳当前页）
     ElMessage.warning('登录后才能搜索商品')
-    router.push('/login')
+    goLogin()
     return
   }
   mode.value = 'search'

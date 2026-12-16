@@ -264,7 +264,7 @@ const loadDetail = async () => {
     selectedSkuId.value = first?.id
   } catch (e) {
     if (e instanceof ApiError && e.code === 401) {
-      router.push('/login')
+      router.push({ path: '/login', query: { redirect: route.fullPath } })
       return
     }
     notFound.value = true
@@ -278,7 +278,7 @@ const loadDetail = async () => {
 const goCart = () => {
   if (!isLoggedIn()) {
     ElMessage.info('请先登录')
-    router.push('/login')
+    router.push({ path: '/login', query: { redirect: '/cart' } })
     return
   }
   router.push('/cart')
@@ -287,7 +287,7 @@ const goCart = () => {
 const onAddCart = async () => {
   if (!isLoggedIn()) {
     ElMessage.warning('请先登录')
-    router.push('/login')
+    router.push({ path: '/login', query: { redirect: route.fullPath } })
     return
   }
   if (!selectedSkuId.value) return

@@ -34,11 +34,12 @@
 
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { userLogin } from '@/api/user'
 import { saveSession } from '@/utils/auth'
 
+const route = useRoute()
 const router = useRouter()
 const loading = ref(false)
 
@@ -61,11 +62,24 @@ const handleLogin = async () => {
 
     ElMessage.success(`登录成功，欢迎 ${res.userInfo?.nickname || res.userInfo?.username || ''}`)
 
-    // 核心分流：管理员、商家进后台；其他进前台商城
-    if (res.role === 'ADMIN' || res.role === 'MERCHANT') {
-      router.push('/admin')
+    // 登录后回跳：读 redirect 并做校验（内部路径 + 非 // + resolve 后不是 /login）
+    const rawRedirect = route.query.redirect
+    const target = Array.isArray(rawRedirect) ? rawRedirect[0] : rawRedirect
+    const resolved = typeof target === 'string' ? router.resolve(target) : null
+    const redirect =
+      typeof target === 'string' &&
+      target.startsWith('/') &&
+      !target.startsWith('//') &&
+      resolved !== null &&
+      resolved.path !== '/login'
+        ? target
+        : undefined
+
+    // 有合法 redirect 用 replace 回跳（登录页不进历史），否则按角色默认分流
+    if (redirect) {
+      router.replace(redirect)
     } else {
-      router.push('/')
+      router.replace(res.role === 'ADMIN' || res.role === 'MERCHANT' ? '/admin' : '/')
     }
   } catch (e) {
     // 后端返回的 msg 会作为 Error.message 抛出

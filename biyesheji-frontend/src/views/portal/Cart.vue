@@ -72,14 +72,18 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { cartApi, type CartItem, type CartShopGroup } from '@/api/cart'
 import { handleErr } from '@/utils/error'
 import { getUserInfo, type CurrentUser } from '@/utils/auth'
 
+const route = useRoute()
 const router = useRouter()
 const userInfo = ref<Partial<CurrentUser>>(getUserInfo())
+
+// 401 时跳登录并带上回跳当前购物车页
+const goLogin = () => router.push({ path: '/login', query: { redirect: route.fullPath } })
 
 const loading = ref(false)
 const groups = ref<CartShopGroup[]>([])
@@ -104,7 +108,7 @@ const load = async () => {
   try {
     groups.value = await cartApi.list()
   } catch (e) {
-    handleErr(e, () => router.push('/login'))
+    handleErr(e, goLogin)
   } finally {
     loading.value = false
   }
@@ -116,7 +120,7 @@ const onQtyChange = async (it: CartItem, n: number | undefined) => {
     await cartApi.update(it.cartId, n)
     await load()
   } catch (e) {
-    if (handleErr(e, () => router.push('/login'))) return
+    if (handleErr(e, goLogin)) return
     // 失败后重新加载，复位输入框显示
     await load()
   }
@@ -133,7 +137,7 @@ const onRemove = async (cartId: number) => {
     ElMessage.success('已删除')
     await load()
   } catch (e) {
-    handleErr(e, () => router.push('/login'))
+    handleErr(e, goLogin)
   }
 }
 
@@ -148,7 +152,7 @@ const onClear = async () => {
     ElMessage.success('已清空')
     await load()
   } catch (e) {
-    handleErr(e, () => router.push('/login'))
+    handleErr(e, goLogin)
   }
 }
 

@@ -52,8 +52,8 @@ const router = createRouter({
       path: '/cart',
       name: 'Cart',
       component: () => import('@/views/portal/Cart.vue'),
-      beforeEnter: (_to, _from, next) => {
-        if (!isLoggedIn()) next('/login')
+      beforeEnter: (to, _from, next) => {
+        if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
         else next()
       },
     },

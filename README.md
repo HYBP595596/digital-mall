@@ -130,8 +130,14 @@ npm run dev
 ## 前台交互约定
 
 - **浏览类**（看列表 / 详情 / 分类）：游客可留在当前页，走白名单 GET
-- **动作类**（加购 / 筛选 / 搜索 / 购物车）：游客操作时提示并 `router.push('/login')`
-- `Home.vue` 与 `SpuDetail.vue` 均按此实现（P1-4 统一：Home 游客点分类 / 搜索跳登录）
+- **动作类**（加购 / 筛选 / 搜索 / 购物车）：游客操作时提示并跳登录页（带 `redirect` 回跳参数）
+  - **加购** → `redirect: route.fullPath`（回详情页重新点，因为未登录时加购请求未发出，不能回 `/cart` 看空车）
+  - **购物车入口** → `redirect: '/cart'`
+  - **分类 / 搜索 / 顶栏登录按钮** → `redirect: route.fullPath`（当前在 `/`）
+  - **直接访问 `/cart` 被守卫拦截** → `/cart` 的 `beforeEnter` 带 `redirect: to.fullPath`
+- **登录成功后**：读 `route.query.redirect`，做三重校验（`startsWith('/')` && `!startsWith('//')` && `router.resolve(target).path !== '/login'`）后 `router.replace(redirect)`；无合法 redirect 时按角色 `router.replace` 到 `/admin` 或 `/`
+- **`router.replace` 而非 `push`**：登录页不进浏览器历史，后退不回登录页
+- 已知小瑕疵：`?redirect=/nope`（不存在的路径）通过校验后会被 catch-all 再导回 `/login`；`/spu/:id` 等的 `route.fullPath` 回跳正常
 
 ## 待办（P2）
 
