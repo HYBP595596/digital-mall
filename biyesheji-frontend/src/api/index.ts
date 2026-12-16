@@ -1,3 +1,5 @@
 export * from './http'
 export * from './category'
 export * from './user'
+export * from './spu'
+export * from './tag'

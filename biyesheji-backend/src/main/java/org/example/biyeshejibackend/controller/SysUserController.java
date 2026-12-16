@@ -1,110 +1,72 @@
 package org.example.biyeshejibackend.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.validation.Valid;
+import org.example.biyeshejibackend.common.RequireRole;
 import org.example.biyeshejibackend.common.Result;
+import org.example.biyeshejibackend.dto.LoginVO;
 import org.example.biyeshejibackend.dto.UserLoginDTO;
 import org.example.biyeshejibackend.entity.SysUser;
 import org.example.biyeshejibackend.service.SysUserService;
-import org.example.biyeshejibackend.utils.JwtUtil;
-import org.example.biyeshejibackend.utils.PasswordUtil;
 import org.example.biyeshejibackend.utils.UserContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
- * 用户接口：登录、注册、获取当前登录用户。
+ * 系统用户接口。
  * <p>
- * login / register 在 {@code WebMvcConfig} 里已配置为免登录访问；
- * {@code /sysUser/info} 需要携带 token。
+ * /sysUser/login 和 /sysUser/register 已在 WebMvcConfig 里排除拦截。
  */
 @RestController
 @RequestMapping("/sysUser")
 public class SysUserController {
 
-    private final SysUserService userService;
+    private final SysUserService sysUserService;
 
-    public SysUserController(SysUserService userService) {
-        this.userService = userService;
+    public SysUserController(SysUserService sysUserService) {
+        this.sysUserService = sysUserService;
     }
 
-    /**
-     * 登录：校验账号密码（BCrypt），成功后返回 JWT。
-     */
+    /** 登录：返回 token + userInfo + role */
     @PostMapping("/login")
-    public Result<?> login(@RequestBody @Valid UserLoginDTO dto) {
-        SysUser user = userService.getOne(
-                new QueryWrapper<SysUser>().eq("username", dto.getUsername()));
-
-        if (user == null || !PasswordUtil.matches(dto.getPassword(), user.getPassword())) {
-            return Result.error(400, "账号或密码错误");
-        }
-        // status 是 Integer，可能为 null，不能直接与 0 比较（会 NPE）
-        if (user.getStatus() != null && user.getStatus() == 0) {
-            return Result.error(403, "账号已被禁用");
-        }
-
-        String token = JwtUtil.createToken(user.getId(), user.getUsername());
-
-        // 不要把密码哈希返回给前端
-        user.setPassword(null);
-
-        Map<String, Object> data = new HashMap<>();
-        data.put("token", token);
-        data.put("userInfo", user);
-        return Result.success(data);
+    public Result<LoginVO> login(@Valid @RequestBody UserLoginDTO dto) {
+        return Result.success(sysUserService.login(dto));
     }
 
-    /**
-     * 注册：密码用 BCrypt 加密后入库。
-     * <p>
-     * 新增用户默认启用（status = 1）。
-     */
+    /** 注册 */
     @PostMapping("/register")
-    public Result<?> register(@RequestBody SysUser user) {
-        if (user.getUsername() == null || user.getUsername().isBlank()
-                || user.getPassword() == null || user.getPassword().isBlank()) {
-            return Result.error(400, "账号和密码不能为空");
-        }
-        Long sameName = userService.count(
-                new QueryWrapper<SysUser>().eq("username", user.getUsername()));
-        if (sameName != null && sameName > 0) {
-            return Result.error(400, "账号已存在");
-        }
-
-        user.setId(null);
-        user.setPassword(PasswordUtil.encode(user.getPassword()));
-        user.setStatus(1);
-        userService.save(user);
-
-        user.setPassword(null);
-        return Result.success(user);
+    public Result<?> register(@Valid @RequestBody UserLoginDTO dto) {
+        sysUserService.register(dto);
+        return Result.success();
     }
 
-    /**
-     * 获取当前登录用户信息（前端首页用）。
-     * <p>
-     * userId 来自拦截器解析 JWT 后放进 {@link UserContext} 的值，
-     * 所以只要 token 有效，这里一定拿得到。
-     */
+    /** 当前登录用户（需要 token） */
     @GetMapping("/info")
-    public Result<?> info() {
+    public Result<SysUser> info() {
         Long userId = UserContext.getUserId();
         if (userId == null) {
             return Result.error(401, "未登录");
         }
-        SysUser user = userService.getById(userId);
+        SysUser user = sysUserService.getById(userId);
         if (user == null) {
             return Result.error(404, "用户不存在");
         }
-        // 不把密码哈希返回给前端
         user.setPassword(null);
         return Result.success(user);
+    }
+
+    /** 用户分页（管理端）：仅管理员可查全部用户 */
+    @RequireRole({"ADMIN"})
+    @GetMapping("/page")
+    public Result<IPage<SysUser>> page(@RequestParam(defaultValue = "1") long current,
+                                       @RequestParam(defaultValue = "10") long size) {
+        IPage<SysUser> page = sysUserService.page(new Page<>(current, size));
+        page.getRecords().forEach(u -> u.setPassword(null));
+        return Result.success(page);
     }
 }

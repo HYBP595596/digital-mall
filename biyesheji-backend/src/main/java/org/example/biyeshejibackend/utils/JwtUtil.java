@@ -15,6 +15,9 @@ import java.util.Date;
  * 说明：密钥固定写死是为了让<b>重启服务后旧 token 仍然有效</b>；
  * 生产环境请改为从环境变量 / 配置中心注入（这里已支持 {@code JWT_SECRET} 环境变量覆盖）。
  * HS256 要求密钥长度 ≥ 32 字节。
+ * <p>
+ * token 中携带 userId、username、role 三个 claim，后端据此做无状态鉴权；
+ * 角色变更后需要重新登录才能生效。
  */
 public final class JwtUtil {
 
@@ -30,12 +33,13 @@ public final class JwtUtil {
     private JwtUtil() {
     }
 
-    /** 生成 token，Payload 里带 userId 和 username */
-    public static String createToken(Long userId, String username) {
+    /** 生成 token，Payload 里带 userId、username 和 role（ADMIN / MERCHANT / USER） */
+    public static String createToken(Long userId, String username, String role) {
         long now = System.currentTimeMillis();
         return Jwts.builder()
                 .claim("userId", userId)
                 .claim("username", username)
+                .claim("role", role)
                 .setIssuedAt(new Date(now))
                 .setExpiration(new Date(now + EXPIRE_MILLIS))
                 .signWith(KEY, SignatureAlgorithm.HS256)

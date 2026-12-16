@@ -37,4 +37,12 @@ export const categoryApi = {
   detail(id: number): Promise<Category> {
     return http.get<Category>(`/categories/${id}`)
   },
+
+  /**
+   * 新增或更新分类。
+   * 后端用一个接口同时处理：带 id 就是更新，不带 id 就是新增。
+   */
+  save(data: Partial<Category>): Promise<Category> {
+    return http.post<Category>('/categories', data)
+  },
 }

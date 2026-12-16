@@ -20,7 +20,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private static final String[] EXCLUDE_PATHS = {
             "/sysUser/login",
             "/sysUser/register",
-            "/db/**",              // 健康检查
+            "/db/health",          // 原 /db/** 收紧为精确路径，避免以后新增 /db/xxx 被自动放行
             "/error",
             "/doc.html",
             "/webjars/**",

@@ -36,4 +36,10 @@ public class PmsParamItem extends BaseEntity {
      */
     @TableField("is_generic")
     private Byte isGeneric;
+
+    /**
+     * 平台预定义的选项值，JSON 数组字符串，如 ["骁龙8","天玑9200"]
+     */
+    @TableField("options_json")
+    private String optionsJson;
 }

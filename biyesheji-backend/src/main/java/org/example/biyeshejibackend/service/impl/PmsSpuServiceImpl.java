@@ -1,5 +1,6 @@
 package org.example.biyeshejibackend.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.example.biyeshejibackend.entity.PmsSpu;
 import org.example.biyeshejibackend.mapper.PmsSpuMapper;
 import org.example.biyeshejibackend.service.PmsSpuService;
@@ -17,4 +18,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class PmsSpuServiceImpl extends ServiceImpl<PmsSpuMapper, PmsSpu> implements PmsSpuService {
 
+    @Override
+    public boolean isPublic(Long spuId) {
+        if (spuId == null) {
+            return false;
+        }
+        return count(new LambdaQueryWrapper<PmsSpu>()
+                .eq(PmsSpu::getId, spuId)
+                .eq(PmsSpu::getAuditStatus, (byte) 1)
+                .eq(PmsSpu::getStatus, (byte) 1)) > 0;
+    }
 }

@@ -45,6 +45,37 @@ export function clearToken() {
   localStorage.removeItem(TOKEN_KEY)
 }
 
+/** 解析 JWT 的 payload（不校验签名，只用于前端判断 token 是否带 role claim） */
+function readTokenPayload(): Record<string, unknown> | null {
+  const token = getToken()
+  if (!token) return null
+  const parts = token.split('.')
+  // 必须是 header.payload.signature 三段，否则直接当非法 token
+  if (parts.length !== 3 || !parts[1]) return null
+  try {
+    // Base64URL → Base64，并补齐 padding
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    const json = new TextDecoder().decode(
+      Uint8Array.from(atob(padded), (c) => c.charCodeAt(0)),
+    )
+    const payload: unknown = JSON.parse(json)
+    // 只接受对象（JWT payload 一定是对象），避免 localStorage 被塞成字符串/数字时出错
+    return payload && typeof payload === 'object'
+      ? (payload as Record<string, unknown>)
+      : null
+  } catch {
+    // atob / TextDecoder / JSON.parse 任何一步失败都返回 null，不影响正常请求
+    return null
+  }
+}
+
+/** 当前 token 是否带 role claim（角色校验上线前签发的旧 token 没有） */
+function hasRoleClaim(): boolean {
+  const payload = readTokenPayload()
+  return !!payload && typeof payload.role === 'string' && payload.role.length > 0
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -63,8 +94,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     clearToken()
     throw new ApiError('登录已过期，请重新登录', 401)
   }
+  // 403 且 token 没有 role claim：属于角色校验上线前签发的旧 token，
+  // 清掉本地会话并回登录页重新登录（新 token 会带 role）
+  if (response.status === 403 && !hasRoleClaim()) {
+    clearToken()
+    localStorage.removeItem('userInfo')
+    localStorage.removeItem('role')
+    window.location.href = '/login'
+    throw new ApiError('登录状态已失效，请重新登录', 401)
+  }
   if (!response.ok) {
-    throw new ApiError(`请求失败：HTTP ${response.status}`, response.status)
+    // 403 等情况：尝试解析后端统一结构里的 msg（body 只能读一次，这里提前读掉）
+    const errBody = (await response.json().catch(() => null)) as ApiResult<T> | null
+    throw new ApiError(
+      errBody?.msg || `请求失败：HTTP ${response.status}`,
+      errBody?.code ?? response.status,
+    )
   }
 
   const body = (await response.json()) as ApiResult<T>

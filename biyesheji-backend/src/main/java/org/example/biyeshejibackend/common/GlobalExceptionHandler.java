@@ -59,7 +59,14 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Result.error(400, "参数类型错误：" + e.getName()));
     }
 
-    // 6. 兜底异常，真正的服务器报错 -> 500
+    // 6. 业务异常：用 HTTP 200 + 业务 code，前端 http.ts 只判断 body.code
+    @ExceptionHandler(BizException.class)
+    public ResponseEntity<Result<?>> handleBiz(BizException e) {
+        log.warn("业务异常: code={} msg={}", e.getCode(), e.getMessage());
+        return ResponseEntity.ok(Result.error(e.getCode(), e.getMessage()));
+    }
+
+    // 7. 兜底异常，真正的服务器报错 -> 500
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Result<?>> handleException(Exception e) {
         log.error("系统未知异常", e); // 真正的 500 才打 ERROR 和堆栈
@@ -67,7 +74,7 @@ public class GlobalExceptionHandler {
                 .body(Result.error(500, "系统内部异常，请联系管理员"));
     }
 
-    // 7. 媒体类型不支持 -> 415
+    // 8. 媒体类型不支持 -> 415
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     public ResponseEntity<Result<?>> handle415(HttpMediaTypeNotSupportedException e) {
         log.warn("媒体类型不支持: {}", e.getMessage());
@@ -75,7 +82,7 @@ public class GlobalExceptionHandler {
                 .body(Result.error(415, "不支持的请求格式，请使用 application/json"));
     }
 
-    // 8. 缺少必填参数 -> 400
+    // 9. 缺少必填参数 -> 400
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<Result<?>> handleMissingParam(MissingServletRequestParameterException e) {
         log.warn("缺少参数: {}", e.getParameterName());
