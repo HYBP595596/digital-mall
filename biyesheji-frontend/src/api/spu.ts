@@ -39,6 +39,19 @@ export interface SpuParamValue {
   isCustom: boolean
 }
 
+/** 商品 SKU，对应后端实体 PmsSku */
+export interface Sku {
+  id: number
+  spuId: number
+  shopId: number
+  skuCode?: string
+  skuName?: string
+  specJson?: string
+  image?: string | null
+  price?: number
+  stock?: number
+}
+
 /** 品牌，对应后端实体 PmsBrand */
 export interface Brand {
   id: number
@@ -109,5 +122,13 @@ export const spuApi = {
   /** 商品搜索（需登录；关键词可空格分词，匹配名称/副标题/分类名/参数值/标签） */
   search(req: SearchRequest): Promise<PageResult<Spu>> {
     return http.post<PageResult<Spu>>('/pmsSpu/search', req)
+  },
+}
+
+/** SKU 相关接口 */
+export const skuApi = {
+  /** 某商品的 SKU 列表（公开；父商品未公开返回空列表） */
+  skus(spuId: number): Promise<Sku[]> {
+    return http.get<Sku[]>(`/pmsSku/spu/${spuId}`)
   },
 }

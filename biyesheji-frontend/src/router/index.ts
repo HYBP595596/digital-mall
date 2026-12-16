@@ -48,6 +48,15 @@ const router = createRouter({
       name: 'SpuDetail',
       component: () => import('@/views/portal/SpuDetail.vue'),
     },
+    {
+      path: '/cart',
+      name: 'Cart',
+      component: () => import('@/views/portal/Cart.vue'),
+      beforeEnter: (_to, _from, next) => {
+        if (!isLoggedIn()) next('/login')
+        else next()
+      },
+    },
 
     // 4. 兜底
     {

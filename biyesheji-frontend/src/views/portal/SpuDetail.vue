@@ -4,6 +4,7 @@
       <el-button link type="primary" @click="router.push('/')">← 返回首页</el-button>
       <div class="brand">数码商城 · 商品详情</div>
       <span class="spacer" />
+      <el-button link @click="goCart">购物车</el-button>
       <span class="user">{{ userInfo.nickname || userInfo.username || '游客' }}</span>
     </header>
 
@@ -40,7 +41,48 @@
           </div>
         </el-card>
 
-        <!-- 区块 2：商品参数（官方选项值 / 自定义值） -->
+        <!-- 区块 2：选择规格 + 加入购物车 -->
+        <el-card v-if="skuLoading" shadow="never" class="block sku-area">
+          <template #header><span class="block-title">选择规格</span></template>
+          <el-skeleton :rows="3" animated />
+        </el-card>
+        <el-card v-else-if="skus.length" shadow="never" class="block sku-area">
+          <template #header><span class="block-title">选择规格</span></template>
+          <div class="sku-list">
+            <el-radio-group v-model="selectedSkuId">
+              <el-radio-button
+                v-for="s in skus"
+                :key="s.id"
+                :value="s.id"
+                :disabled="(s.stock ?? 0) <= 0"
+              >
+                {{ s.skuName || `SKU#${s.id}` }}
+                <span v-if="(s.stock ?? 0) <= 0" class="sold-out">（售罄）</span>
+              </el-radio-button>
+            </el-radio-group>
+          </div>
+          <div v-if="selectedSku" class="sku-info">
+            <span class="sku-price">¥{{ selectedSku.price ?? '-' }}</span>
+            <span class="sku-stock">库存 {{ selectedSku.stock ?? 0 }}</span>
+          </div>
+          <div class="qty-row">
+            <span class="qty-label">数量</span>
+            <el-input-number v-model="qty" :min="1" :max="selectedSku?.stock ?? 1" />
+            <el-button
+              type="primary"
+              :disabled="!selectedSku || (selectedSku.stock ?? 0) <= 0"
+              @click="onAddCart"
+            >
+              加入购物车
+            </el-button>
+          </div>
+        </el-card>
+        <el-card v-else shadow="never" class="block sku-area">
+          <template #header><span class="block-title">选择规格</span></template>
+          <el-empty description="暂无可选规格" :image-size="60" />
+        </el-card>
+
+        <!-- 区块 3：商品参数（官方选项值 / 自定义值） -->
         <el-card shadow="never" class="block">
           <template #header><span class="block-title">商品参数</span></template>
           <div v-if="paramValues.length === 0" class="empty-tip">暂无参数信息</div>
@@ -65,7 +107,7 @@
           </table>
         </el-card>
 
-        <!-- 区块 3：商品标签 -->
+        <!-- 区块 4：商品标签 -->
         <el-card shadow="never" class="block">
           <template #header><span class="block-title">商品标签</span></template>
           <div v-if="tags.length === 0" class="empty-tip">暂无标签</div>
@@ -82,7 +124,7 @@
           </div>
         </el-card>
 
-        <!-- 区块 4：品牌信息 -->
+        <!-- 区块 5：品牌信息 -->
         <el-card shadow="never" class="block">
           <template #header><span class="block-title">品牌信息</span></template>
           <div v-if="!brand" class="empty-tip">暂无品牌信息</div>
@@ -104,10 +146,13 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { ApiError } from '@/api/http'
 import { categoryApi } from '@/api/category'
-import { spuApi, type Brand, type Spu, type SpuParamValue } from '@/api/spu'
+import { skuApi, spuApi, type Brand, type Sku, type Spu, type SpuParamValue } from '@/api/spu'
 import { tagApi, tagSourceLabel, type Tag } from '@/api/tag'
-import { getUserInfo, type CurrentUser } from '@/utils/auth'
+import { cartApi } from '@/api/cart'
+import { handleErr } from '@/utils/error'
+import { getUserInfo, isLoggedIn, type CurrentUser } from '@/utils/auth'
 
 const route = useRoute()
 const router = useRouter()
@@ -120,6 +165,16 @@ const paramValues = ref<SpuParamValue[]>([])
 const tags = ref<Tag[]>([])
 const brand = ref<Brand | null>(null)
 const categoryName = ref('')
+
+// SKU 选择区状态
+const skus = ref<Sku[]>([])
+const skuLoading = ref(false)
+const selectedSkuId = ref<number | undefined>(undefined)
+const qty = ref(1)
+
+const selectedSku = computed(
+  () => skus.value.find((s) => s.id === selectedSkuId.value) ?? null,
+)
 
 const spuId = computed(() => Number(route.params.id))
 
@@ -168,39 +223,80 @@ const loadDetail = async () => {
     notFound.value = true
     return
   }
+
   loading.value = true
   notFound.value = false
+  skuLoading.value = true
+
+  // 加载前清空旧状态（切 SPU 不残留）
   spu.value = null
   paramValues.value = []
   tags.value = []
   brand.value = null
   categoryName.value = ''
+  skus.value = []
+  selectedSkuId.value = undefined
+  qty.value = 1
+
   try {
-    const [detail, values, spuTags] = await Promise.all([
+    // SKU 只依赖 id，一并并行加载；类型相关的接口失败不影响主体展示
+    const [detail, values, tagList, skuList] = await Promise.all([
       spuApi.detail(id),
       spuApi.paramValues(id).catch(() => [] as SpuParamValue[]),
       tagApi.spuTags(id).catch(() => [] as Tag[]),
+      skuApi.skus(id).catch(() => [] as Sku[]),
     ])
     spu.value = detail
     paramValues.value = values
-    tags.value = spuTags
-    // 分类名、品牌详情属于补充信息，失败不影响主体展示
+    tags.value = tagList
+    skus.value = skuList
+
+    // 补充信息：分类名 / 品牌详情（brandId 要等 detail 返回后才拿得到）
     void loadCategoryName(detail.categoryId)
     if (detail.brandId != null) {
-      spuApi
-        .brandDetail(detail.brandId)
-        .then((b) => {
-          brand.value = b
-        })
-        .catch(() => {
-          brand.value = null
-        })
+      brand.value = await spuApi.brandDetail(detail.brandId).catch(() => null)
+    } else {
+      brand.value = null
     }
+
+    // 默认选第一个有库存的 SKU
+    const first = skuList.find((s) => (s.stock ?? 0) > 0)
+    selectedSkuId.value = first?.id
   } catch (e) {
+    if (e instanceof ApiError && e.code === 401) {
+      router.push('/login')
+      return
+    }
     notFound.value = true
-    ElMessage.warning((e as Error).message || '商品不存在')
+    ElMessage.warning(e instanceof Error ? e.message : '商品不存在')
   } finally {
     loading.value = false
+    skuLoading.value = false
+  }
+}
+
+const goCart = () => {
+  if (!isLoggedIn()) {
+    ElMessage.info('请先登录')
+    router.push('/login')
+    return
+  }
+  router.push('/cart')
+}
+
+const onAddCart = async () => {
+  if (!isLoggedIn()) {
+    ElMessage.warning('请先登录')
+    router.push('/login')
+    return
+  }
+  if (!selectedSkuId.value) return
+  try {
+    const r = await cartApi.add({ skuId: selectedSkuId.value, quantity: qty.value })
+    if (r.adjusted) ElMessage.warning(r.message || '库存不足，已调整数量')
+    else ElMessage.success('已加入购物车')
+  } catch (e) {
+    handleErr(e, () => router.push('/login'))
   }
 }
 
@@ -210,6 +306,12 @@ watch(
     if (route.name === 'SpuDetail') loadDetail()
   },
 )
+
+// 切换 SKU 时把数量夹取到新 SKU 的库存范围
+watch(selectedSkuId, () => {
+  qty.value = Math.min(qty.value, selectedSku.value?.stock ?? 1)
+  if (qty.value < 1) qty.value = 1
+})
 
 onMounted(loadDetail)
 </script>
@@ -309,6 +411,37 @@ onMounted(loadDetail)
 .empty-tip {
   color: #909399;
   font-size: 13px;
+}
+.sku-list {
+  margin-bottom: 12px;
+}
+.sold-out {
+  color: #909399;
+  font-size: 12px;
+}
+.sku-info {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.sku-price {
+  font-size: 18px;
+  font-weight: 600;
+  color: #f56c6c;
+}
+.sku-stock {
+  font-size: 13px;
+  color: #606266;
+}
+.qty-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.qty-label {
+  font-size: 13px;
+  color: #606266;
 }
 .param-table {
   width: 100%;

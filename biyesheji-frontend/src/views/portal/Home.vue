@@ -12,6 +12,7 @@
         <el-button type="primary" :loading="loading" @click="doSearch">搜索</el-button>
       </div>
       <div class="nav-right">
+        <el-button link @click="goCart">购物车</el-button>
         <span class="user">{{ userInfo.nickname || userInfo.username || '游客' }}</span>
         <el-button v-if="isBackOffice()" type="primary" link @click="router.push('/admin')">
           进入办公区
@@ -262,11 +263,22 @@ const onPageChange = (page: number) => {
   loadList()
 }
 
+// ---------------- 购物车入口 ----------------
+const goCart = () => {
+  if (!isLoggedIn()) {
+    ElMessage.info('请先登录')
+    router.push('/login')
+    return
+  }
+  router.push('/cart')
+}
+
 // ---------------- 用户操作 ----------------
 const selectCategory = async (cat: Category) => {
   if (!loggedIn.value) {
-    // 游客点击分类：提示后留在当前页，不强制跳登录
+    // 动作类操作约定：游客提示后跳登录页
     ElMessage.warning('登录后才能按分类筛选商品')
+    router.push('/login')
     return
   }
   if (selectedCategoryId.value === cat.id) {
@@ -306,8 +318,9 @@ const searchTags = async (query: string) => {
 
 const doSearch = async () => {
   if (!loggedIn.value) {
-    // 游客搜索：提示后留在当前页，不强制跳登录
+    // 动作类操作约定：游客提示后跳登录页
     ElMessage.warning('登录后才能搜索商品')
+    router.push('/login')
     return
   }
   mode.value = 'search'

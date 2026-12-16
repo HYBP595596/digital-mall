@@ -12,7 +12,8 @@ digital-mall/
 │   ├── seed_default_accounts.sql   初始化 3 个默认账号（id 1/2/3）
 │   ├── backfill_user_role.sql      给无角色绑定的老用户补 USER（幂等）
 │   ├── p1_3_filter_tag.sql         P1-3 结构：options_json、pms_tag、pms_spu_tag
-│   └── p1_3_seed_demo.sql          P1-3 演示数据（品牌/参数模板/3 个商品/标签，会清空相关表）
+│   ├── p1_3_seed_demo.sql          P1-3 演示数据（品牌/参数模板/3 个商品/标签，会清空相关表）
+│   └── p1_4_seed_sku.sql           P1-4 演示 SKU（幂等：清空 SKU + 显式 id 1~6）+ 店铺改名
 ├── 启动全部.bat            一键启动前后端（Windows）
 └── .gitignore              统一忽略规则（前后端共用）
 ```
@@ -60,47 +61,77 @@ npm run dev
 
 - MySQL 8.0.35，库名 `digital_mall`，端口 3306
 - 重建默认账号数据：`sql/seed_default_accounts.sql`（**会清空 sys_user、sys_user_role，仅用于开发/演示库**）
+- 演示商品数据：`sql/p1_3_seed_demo.sql`、`sql/p1_4_seed_sku.sql`（**会清空相关表，仅用于开发/演示库**）
 - 后端配置见 `biyesheji-backend/src/main/resources/application{-dev,prod,test}.properties`
 
 ## 接口开发规范（重要）
 
-1. **新增 Controller 接口必须显式加 `@RequireRole`，否则默认「只需登录」即可访问。**
-   防止新写的接口裸奔。
-2. 写法：`@RequireRole({"ADMIN"})`、`@RequireRole({"ADMIN", "MERCHANT"})`；匹配是「或」，
-   方法级优先于类级。
-3. 匿名可读接口（**仅 GET**）统一维护在 `LoginInterceptor.PUBLIC_GET_PATTERNS`；
-   白名单里的路径只按 GET 放行，同名 POST/PUT/DELETE 仍需 token + 角色。
-4. 免登录路径（`/sysUser/login`、`/sysUser/register`、`/db/health`、文档资源）在
-   `WebMvcConfig.EXCLUDE_PATHS` 中排除拦截，不要往这里加业务接口。
-5. 角色编码：`ADMIN`（管理员）、`MERCHANT`（商家）、`USER`（普通用户）。
-   JWT 内含 `userId` / `username` / `role`，**改角色后需要重新登录**才生效。
-6. 返回统一结构 `{ "code": 200, "msg": "操作成功", "data": ... }`；
-   业务失败在 Service 层抛 `BizException(code, msg)`，由 `GlobalExceptionHandler` 统一处理。
-7. 现有接口权限一览：
+1. 除**白名单公开 GET 接口**（`LoginInterceptor.PUBLIC_GET_PATTERNS` 中的）外，新增 Controller 接口**必须显式加 `@RequireRole`**，否则默认「只需登录」；防止新写的接口裸奔。
+2. **例外**：面向「任意登录用户」的接口（如 `/omsCart`、`/sysUser/info`）可不加 `@RequireRole`，但须在 Controller 类注释说明「任意登录用户」。
+3. 白名单 `LoginInterceptor.PUBLIC_GET_PATTERNS` **只放 GET**；`@RequireRole` 和白名单互斥（进白名单 = 跳过认证 + 跳过角色校验）。
+4. 新增**完全免登录路径**（不区分方法）加到 `WebMvcConfig.EXCLUDE_PATHS`；新增**只免登录的 GET 接口**加到 `LoginInterceptor.PUBLIC_GET_PATTERNS`。
+5. 公开读接口必须过滤 `audit_status=1 && status=1`，子资源（参数 / 标签 / SKU）须 `isPublic(spuId)` 校验。
+6. **统一返回 `{code, msg, data}`**：成功 `code=200`；业务错误用 `BizException(code, msg)`，由 `GlobalExceptionHandler` 处理（HTTP 200 + body code 非 200）；参数校验 `@Valid` 触发 HTTP 400。
+7. **角色编码内嵌 JWT**：改角色后旧 token 仍带旧 role，用户需重新登录才生效；前端 `http.ts`：
+   - HTTP **401** → `clearToken()` + `throw ApiError(401)`，由调用方决定跳登录 / 降级为游客
+   - HTTP **403 且 token 无 role claim**（旧 token）→ 清会话 + `window.location.href = '/login'`
+   - 其余 403 → 抛 `ApiError(403, 后端 msg)`，由页面提示
 
-| 接口 | 权限 |
+## 接口权限一览
+
+### 公开只读（白名单 GET，游客可调）
+
+| 接口 | 说明 |
 |---|---|
-| `GET /categories`、`/categories/page`、`/categories/{id}` | 匿名可读（白名单 GET） |
-| `GET /pmsSpu`、`/pmsSpu/page`、`/pmsSpu/{id}`（**只返回审核通过且已上架**） | 匿名可读（白名单 GET） |
-| `GET /pmsSpu/page` 还支持 `keyword`、`categoryId`（含直接子类） | 匿名可读（白名单 GET） |
-| `GET /pmsParamItem/panel/{categoryId}`（筛选面板） | 匿名可读（白名单 GET） |
-| `GET /pmsSpuParamValue/spu/{spuId}`（详情页参数表；父商品未公开返回空） | 匿名可读（白名单 GET） |
-| `GET /pmsBrand`、`GET /pmsBrand/{id}` | 匿名可读（白名单 GET） |
-| `GET /pmsTag/search`（标签模糊搜索） | 匿名可读（白名单 GET） |
-| `GET /pmsSpuTag/spu/{spuId}`（某商品全部标签；父商品未公开返回空） | 匿名可读（白名单 GET） |
-| `GET /pmsSpu/admin/page`（后台商品分页，含待审/下架） | ADMIN / MERCHANT（**不在白名单**；MERCHANT 仅本店） |
-| `POST /pmsSpu/filter`（分类+参数+标签筛选） | 任意登录用户（**不在白名单**，匿名 401；只返回审核通过且上架） |
-| `POST /pmsSpu/search`（关键词搜索） | 任意登录用户（**不在白名单**，匿名 401；只返回审核通过且上架） |
-| `POST /categories`、`DELETE /categories/{id}` | ADMIN / MERCHANT |
-| `POST/PUT/DELETE /pmsSpu`、`POST /pmsSpu/publish` | ADMIN / MERCHANT |
-| `GET /sysUser/page` | ADMIN |
-| `GET /sysUser/info` | 任意登录用户 |
-| `POST /sysUser/login`、`/sysUser/register`、`GET /db/health` | 免登录 |
+| `GET /categories`、`/categories/page`、`/categories/{id}` | 分类 |
+| `GET /pmsSpu`、`/pmsSpu/page`、`/pmsSpu/{id}` | 商品（**只返回 audit_status=1 && status=1**；`/page` 支持 `keyword`、`categoryId` 含直接子类） |
+| `GET /pmsSku/spu/{spuId}` | SKU（父 SPU 公开才返回；否则空列表） |
+| `GET /pmsSpuParamValue/spu/{spuId}` | 参数值（父 SPU 未公开返回空） |
+| `GET /pmsSpuTag/spu/{spuId}` | 标签（父 SPU 未公开返回空） |
+| `GET /pmsBrand`、`GET /pmsBrand/{id}` | 品牌 |
+| `GET /pmsParamItem/panel/{categoryId}` | 筛选面板 |
+| `GET /pmsTag/search` | 标签模糊搜索 |
 
-> 公开读接口（白名单 GET）统一收紧：`/pmsSpu`、`/pmsSpu/page`、`/pmsSpu/{id}` 只返回审核通过且上架的商品；
-> `/pmsSpuParamValue/spu/{id}`、`/pmsSpuTag/spu/{id}` 对未公开的父商品返回空列表。
-> 白名单在拦截器里直接放行、不解析 token，Controller 无法区分匿名/登录，所以公开接口一律按公开口径过滤，
+> 白名单在拦截器里直接放行、不解析 token，Controller 无法区分匿名/登录，所以公开接口一律按公开口径过滤；
 > 管理/商家端看全部（含待审/下架）走 `GET /pmsSpu/admin/page`（ADMIN 全部，MERCHANT 仅本店）。
+
+### 登录后任意角色（不加 `@RequireRole`，不在白名单）
+
+| 接口 | 说明 |
+|---|---|
+| `GET /omsCart` | 购物车列表（按店铺分组，含 shopName / valid） |
+| `POST /omsCart` | 加购（超库存封顶，返回 adjusted / quantity） |
+| `PUT /omsCart/{id}` | 改数量（校验库存 + 父 SPU 公开 + 归属） |
+| `DELETE /omsCart/{id}` | 删单项（逻辑删除，校验归属） |
+| `DELETE /omsCart` | 清空（逻辑删除，按 userId 过滤） |
+| `GET /sysUser/info` | 当前登录用户信息 |
+| `POST /pmsSpu/filter`、`POST /pmsSpu/search` | 商品筛选 / 搜索（只返回审核通过且上架；匿名 401） |
+
+### 后台（`@RequireRole`）
+
+| 接口 | 角色 | 说明 |
+|---|---|---|
+| `GET /sysUser/page` | ADMIN | 用户分页 |
+| `GET /pmsSpu/admin/page` | ADMIN, MERCHANT | 商品管理（含待审/下架；MERCHANT 按 shopId 只看本店） |
+| `POST /categories`、`DELETE /categories/{id}` | ADMIN, MERCHANT | 分类写 |
+| `POST /pmsSpu` | ADMIN, MERCHANT | 新增商品 |
+| `PUT /pmsSpu/{id}` | ADMIN, MERCHANT | 更新商品 |
+| `DELETE /pmsSpu/{id}` | ADMIN, MERCHANT | 删除商品 |
+| `POST /pmsSpu/publish` | ADMIN, MERCHANT | 发布（强制待审） |
+
+### 完全免登录（`WebMvcConfig.EXCLUDE_PATHS`，不区分方法）
+
+| 接口 | 说明 |
+|---|---|
+| `POST /sysUser/login`、`POST /sysUser/register` | 登录 / 注册 |
+| `GET /db/health` | 健康检查 |
+| 文档资源 `/doc.html`、`/v3/api-docs/**`、`/webjars/**`、`/swagger-ui/**` | Knife4j |
+
+## 前台交互约定
+
+- **浏览类**（看列表 / 详情 / 分类）：游客可留在当前页，走白名单 GET
+- **动作类**（加购 / 筛选 / 搜索 / 购物车）：游客操作时提示并 `router.push('/login')`
+- `Home.vue` 与 `SpuDetail.vue` 均按此实现（P1-4 统一：Home 游客点分类 / 搜索跳登录）
 
 ## 待办（P2）
 
@@ -111,3 +142,5 @@ npm run dev
   但还没有在商品发布/编辑保存时调用（等商品发布流程接入后再挂）；当前演示数据由 `p1_3_seed_demo.sql` 写入。
   接入时注意：`POST/PUT /pmsSpu` 现有请求体是 `PmsSpu` 实体，需新增 DTO 携带 `paramValues` + `featureTags`；
   `syncSpuTags` 会先删光旧关联再重建，PUT 未传 `paramValues` 时不能调用（否则清空标签）。
+- **官方选项判断**：`PmsSpuParamValueServiceImpl` / `PmsTagServiceImpl` 里用 `optionsJson.contains("\"" + val + "\"")`
+  判断是否官方值，值互为包含关系时可能误判，P2 改为 JSON 解析后精确比较。

@@ -52,7 +52,9 @@ public class LoginInterceptor implements HandlerInterceptor {
             "/pmsBrand/{id}",
             "/pmsTag/search",
             // 详情页展示某商品的标签（只读）
-            "/pmsSpuTag/spu/{spuId}"
+            "/pmsSpuTag/spu/{spuId}",
+            // 详情页规格选择区：某商品的 SKU（只读；父商品未公开返回空）
+            "/pmsSku/spu/{spuId}"
     );
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
