@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import org.example.biyeshejibackend.common.BizException;
 import org.example.biyeshejibackend.common.RequireRole;
 import org.example.biyeshejibackend.common.Result;
+import org.example.biyeshejibackend.common.annotation.Log;
 import org.example.biyeshejibackend.dto.SearchRequest;
 import org.example.biyeshejibackend.dto.SpuAuditDTO;
 import org.example.biyeshejibackend.dto.SpuFilterRequest;
@@ -155,6 +156,7 @@ public class PmsSpuController {
     /** 新增商品（管理员 / 商家；商家强制待审 + 自动归属自己店铺） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PostMapping
+    @Log(title = "新增商品", businessType = 1)
     public Result<PmsSpu> create(@RequestBody PmsSpu spu) {
         if (!"ADMIN".equals(UserContext.getRole())) {
             UmsShop shop = currentShop();
@@ -178,6 +180,7 @@ public class PmsSpuController {
     /** 修改商品（管理员 / 商家；商家只能改自己店、编辑后重新待审、不能改销量/删除标记） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PutMapping("/{id}")
+    @Log(title = "修改商品", businessType = 2)
     public Result<?> update(@PathVariable Long id, @RequestBody PmsSpu spu) {
         if (!"ADMIN".equals(UserContext.getRole())) {
             PmsSpu existing = pmsSpuService.getById(id);
@@ -203,6 +206,7 @@ public class PmsSpuController {
     /** 删除商品（管理员 / 商家；逻辑删除；商家只能删自己店） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @DeleteMapping("/{id}")
+    @Log(title = "删除商品", businessType = 3)
     public Result<?> delete(@PathVariable Long id) {
         if (!"ADMIN".equals(UserContext.getRole())) {
             PmsSpu existing = pmsSpuService.getById(id);
@@ -224,6 +228,7 @@ public class PmsSpuController {
      */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PostMapping("/publish")
+    @Log(title = "发布商品", businessType = 1)
     public Result<PmsSpu> publish(@RequestBody PmsSpu spu) {
         if (!"ADMIN".equals(UserContext.getRole())) {
             UmsShop shop = currentShop();
@@ -250,6 +255,7 @@ public class PmsSpuController {
      */
     @RequireRole({"ADMIN"})
     @PostMapping("/audit/{id}")
+    @Log(title = "商品审核", businessType = 4)
     public Result<?> audit(@PathVariable Long id, @Valid @RequestBody SpuAuditDTO dto) {
         pmsSpuService.audit(id, dto);
         return Result.success();

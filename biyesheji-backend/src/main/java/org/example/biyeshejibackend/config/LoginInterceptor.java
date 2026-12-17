@@ -92,7 +92,8 @@ public class LoginInterceptor implements HandlerInterceptor {
                 return false;
             }
             role = claims.get("role", String.class);
-            UserContext.set(Long.valueOf(userIdObj.toString()), role);
+            String username = claims.get("username", String.class);
+            UserContext.set(Long.valueOf(userIdObj.toString()), username, role);
         } catch (Exception e) {
             // 过期、伪造、格式错误统一按未登录处理
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);

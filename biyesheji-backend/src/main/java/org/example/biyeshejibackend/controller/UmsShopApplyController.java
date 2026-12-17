@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import jakarta.validation.Valid;
 import org.example.biyeshejibackend.common.RequireRole;
 import org.example.biyeshejibackend.common.Result;
+import org.example.biyeshejibackend.common.annotation.Log;
 import org.example.biyeshejibackend.dto.ShopApplyDTO;
 import org.example.biyeshejibackend.dto.ShopAuditDTO;
 import org.example.biyeshejibackend.entity.UmsShopApply;
@@ -38,6 +39,7 @@ public class UmsShopApplyController {
 
     /** 提交入驻申请（任意登录用户） */
     @PostMapping("/apply")
+    @Log(title = "提交入驻申请", businessType = 1)
     public Result<UmsShopApply> apply(@Valid @RequestBody ShopApplyDTO dto) {
         return Result.success(umsShopApplyService.apply(UserContext.getUserId(), dto));
     }
@@ -60,6 +62,7 @@ public class UmsShopApplyController {
     /** 入驻审核（仅 ADMIN）：status=1 通过 / 2 驳回（驳回必须 remark） */
     @RequireRole({"ADMIN"})
     @PostMapping("/audit/{id}")
+    @Log(title = "商家入驻审核", businessType = 4)
     public Result<?> audit(@PathVariable Long id, @Valid @RequestBody ShopAuditDTO dto) {
         umsShopApplyService.audit(id, dto);
         return Result.success();

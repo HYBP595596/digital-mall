@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import jakarta.validation.Valid;
 import org.example.biyeshejibackend.common.RequireRole;
 import org.example.biyeshejibackend.common.Result;
+import org.example.biyeshejibackend.common.annotation.Log;
 import org.example.biyeshejibackend.dto.OrderDetailVO;
 import org.example.biyeshejibackend.dto.OrderPayDTO;
 import org.example.biyeshejibackend.dto.OrderPayVO;
@@ -39,12 +40,14 @@ public class OmsOrderMainController {
 
     /** 提交订单：整车下单（body: {addressId, remark}） */
     @PostMapping("/submit")
+    @Log(title = "提交订单", businessType = 1)
     public Result<OrderSubmitVO> submit(@Valid @RequestBody OrderSubmitDTO dto) {
         return Result.success(omsOrderMainService.submit(UserContext.getUserId(), dto));
     }
 
     /** 模拟支付（body: {orderNo, payMethod?}） */
     @PostMapping("/pay")
+    @Log(title = "模拟支付", businessType = 7)
     public Result<OrderPayVO> pay(@Valid @RequestBody OrderPayDTO dto) {
         return Result.success(omsOrderMainService.pay(UserContext.getUserId(), dto));
     }
@@ -64,6 +67,7 @@ public class OmsOrderMainController {
 
     /** 取消未支付订单（回补库存） */
     @PostMapping("/cancel/{orderNo}")
+    @Log(title = "取消订单", businessType = 2)
     public Result<?> cancel(@PathVariable String orderNo) {
         omsOrderMainService.cancel(UserContext.getUserId(), orderNo);
         return Result.success();

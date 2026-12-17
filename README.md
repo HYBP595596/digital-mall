@@ -77,6 +77,7 @@ npm run dev
    - HTTP **401** → `clearToken()` + `throw ApiError(401)`，由调用方决定跳登录 / 降级为游客
    - HTTP **403 且 token 无 role claim**（旧 token）→ 清会话 + `window.location.href = '/login'`
    - 其余 403 → 抛 `ApiError(403, 后端 msg)`，由页面提示
+8. **操作日志**：写接口（新增 / 修改 / 删除 / 审核 / 支付等 Controller 方法）标 `@Log(title = "...", businessType = ...)`（`common.annotation.Log`，0其它 1新增 2修改 3删除 4审核 7支付），读接口不标；由 `OperLogInterceptor`（注册在 `LoginInterceptor` 之后，无 AOP 依赖）在请求 `afterCompletion` 写 `sys_oper_log`——401/403 不记；异常经 `GlobalExceptionHandler` 处理时打失败标记，标题追加 `[失败]`；不记录请求参数（避免敏感信息落日志）；写日志失败吞异常不影响业务
 
 ## 接口权限一览
 
@@ -121,6 +122,7 @@ npm run dev
 | 接口 | 角色 | 说明 |
 |---|---|---|
 | `GET /sysUser/page` | ADMIN | 用户分页 |
+| `GET /sysOperLog/page?current&size&title&operName` | ADMIN | 操作日志分页（`oper_time` / `id` 倒序；`title`、`operName` 模糊过滤） |
 | `GET /pmsSpu/admin/page` | ADMIN, MERCHANT | 商品管理（含待审/下架；MERCHANT 按 shopId 只看本店；可选 `auditStatus` 过滤，`?auditStatus=0` 即待审列表） |
 | `POST /pmsSpu/audit/{id}` | ADMIN | 商品审核（`{auditStatus:1\|2, auditReason?}`；通过即上架 status=1，驳回 status=0 且原因必填；只审待审商品） |
 | `GET /omsOrderMain/admin/page?current&size&status` | ADMIN, MERCHANT | 订单管理（含全部状态；MERCHANT 按子单 EXISTS 仅看含本店子单的订单） |
@@ -171,7 +173,7 @@ npm run dev
 - **商家端订单明细过滤**：`admin/page` 目前只返回主单，MERCHANT 按 `oms_order_sub` EXISTS 过滤；商家看本店子单/明细的接口待补
 - **商家发布商品页**：`POST /pmsSpu`、`/pmsSpu/publish` 接口已就绪（shopId 自动取），前端 SPU 表单 + SKU + 参数值 + 图片页面待补（发布商品页工作量较大）
 - **商家查看自己待审商品详情**：公开 `GET /pmsSpu/{id}` 只返回已审核上架商品，商家待审商品在详情页 404；需另开 `GET /pmsSpu/admin/{id}`（ADMIN/MERCHANT + 归属校验）
-- **管理端剩余页面**：`/pmsSpu/admin/page`、`/omsOrderMain/admin/page` 接口已有，后台「我的订单 / 全平台订单」页面仍是 `ComingSoon` 占位
+- **管理端剩余页面**：`/pmsSpu/admin/page`、`/omsOrderMain/admin/page`、`/sysOperLog/page` 接口已有，后台「我的订单 / 全平台订单 / 操作日志」页面仍是 `ComingSoon` 占位或未建
 - **商家入驻审核页申请人信息**：`/umsShopApply/admin/page` 目前返回申请实体（含 userId），如需显示 username/nickname 需再批量查 sys_user
 - **订单 `sales` 统计**：下单/支付后可累加 `pms_spu.sales`（可选优化，未做）
 - **退款审核（#5b）**：`oms_refund_record` 申请/审核 + 回补库存/退款流水 + OrderDetail 退款入口，依赖订单退款流程，后置

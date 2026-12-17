@@ -2,8 +2,10 @@ package org.example.biyeshejibackend.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.example.biyeshejibackend.common.BizException;
 import org.example.biyeshejibackend.common.RequireRole;
 import org.example.biyeshejibackend.common.Result;
+import org.example.biyeshejibackend.common.annotation.Log;
 import org.example.biyeshejibackend.entity.PmsCategory;
 import org.example.biyeshejibackend.service.PmsCategoryService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -55,6 +57,7 @@ public class PmsCategoryController {
     /** 保存或更新分类（管理员 / 商家） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PostMapping
+    @Log(title = "新增分类", businessType = 1)
     public Result<?> save(@RequestBody PmsCategory category) {
         pmsCategoryService.saveOrUpdate(category);
         return Result.success();
@@ -63,8 +66,12 @@ public class PmsCategoryController {
     /** 删除分类（管理员 / 商家；逻辑删除：deleted 置 1） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @DeleteMapping("/{id}")
+    @Log(title = "删除分类", businessType = 3)
     public Result<?> delete(@PathVariable Long id) {
         boolean removed = pmsCategoryService.removeById(id);
-        return removed ? Result.success() : Result.error(404, "分类不存在：" + id);
+        if (!removed) {
+            throw new BizException(404, "分类不存在：" + id);
+        }
+        return Result.success();
     }
 }
