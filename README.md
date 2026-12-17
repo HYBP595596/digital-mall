@@ -78,6 +78,7 @@ npm run dev
    - HTTP **403 且 token 无 role claim**（旧 token）→ 清会话 + `window.location.href = '/login'`
    - 其余 403 → 抛 `ApiError(403, 后端 msg)`，由页面提示
 8. **操作日志**：写接口（新增 / 修改 / 删除 / 审核 / 支付等 Controller 方法）标 `@Log(title = "...", businessType = ...)`（`common.annotation.Log`，0其它 1新增 2修改 3删除 4审核 7支付），读接口不标；由 `OperLogInterceptor`（注册在 `LoginInterceptor` 之后，无 AOP 依赖）在请求 `afterCompletion` 写 `sys_oper_log`——401/403 不记；异常经 `GlobalExceptionHandler` 处理时打失败标记，标题追加 `[失败]`；不记录请求参数（避免敏感信息落日志）；写日志失败吞异常不影响业务
+9. **文件上传**：`POST /file/upload`（`ADMIN` / `MERCHANT`，multipart 字段 `file`）——类型仅 jpg/jpeg/png/webp（扩展名 + Content-Type 去参数 + 文件头魔数三重校验），大小上限 5MB（`spring.servlet.multipart.*`）；文件存 `${FILE_UPLOAD_DIR:./uploads}`、服务端生成 UUID 文件名、返回 `{url: "/uploads/<uuid>.<ext>", filename}`；`/uploads/**` 已加入 `WebMvcConfig.EXCLUDE_PATHS`（浏览器 `<img>` 不带 token，不能 401）；`uploads/` 已在 `.gitignore`；前端上传须直接用 `fetch` 发 `FormData`（不可用 `http.post`，它会固定 `Content-Type: application/json` 并 JSON.stringify）
 
 ## 接口权限一览
 
@@ -123,6 +124,7 @@ npm run dev
 |---|---|---|
 | `GET /sysUser/page` | ADMIN | 用户分页 |
 | `GET /sysOperLog/page?current&size&title&operName` | ADMIN | 操作日志分页（`oper_time` / `id` 倒序；`title`、`operName` 模糊过滤） |
+| `POST /file/upload` | ADMIN, MERCHANT | 上传图片（multipart `file`；jpg/png/webp，≤5MB；返回 `{url, filename}`） |
 | `GET /pmsSpu/admin/page` | ADMIN, MERCHANT | 商品管理（含待审/下架；MERCHANT 按 shopId 只看本店；可选 `auditStatus` 过滤，`?auditStatus=0` 即待审列表） |
 | `POST /pmsSpu/audit/{id}` | ADMIN | 商品审核（`{auditStatus:1\|2, auditReason?}`；通过即上架 status=1，驳回 status=0 且原因必填；只审待审商品） |
 | `GET /omsOrderMain/admin/page?current&size&status` | ADMIN, MERCHANT | 订单管理（含全部状态；MERCHANT 按子单 EXISTS 仅看含本店子单的订单） |

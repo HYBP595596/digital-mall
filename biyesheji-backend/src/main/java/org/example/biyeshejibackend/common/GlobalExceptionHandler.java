@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 
@@ -114,5 +117,32 @@ public class GlobalExceptionHandler {
         log.warn("缺少参数: {}", e.getParameterName());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Result.error(400, "缺少必要参数：" + e.getParameterName()));
+    }
+
+    // 10. 上传文件超大小 -> 413（Spring 在进 Controller 前就拒了，属协议层错误）
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Result<?>> handleMaxUpload(MaxUploadSizeExceededException e) {
+        markOperLogFailed();
+        log.warn("上传文件超限: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(Result.error(413, "文件不能超过 5MB"));
+    }
+
+    // 11. multipart 缺 file 字段 -> 400
+    @ExceptionHandler(MissingServletRequestPartException.class)
+    public ResponseEntity<Result<?>> handleMissingPart(MissingServletRequestPartException e) {
+        markOperLogFailed();
+        log.warn("缺少文件字段: {}", e.getRequestPartName());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Result.error(400, "请选择要上传的文件"));
+    }
+
+    // 12. multipart 其它畸形错误兜底 -> 400（否则落到 Exception -> 500）
+    @ExceptionHandler(MultipartException.class)
+    public ResponseEntity<Result<?>> handleMultipart(MultipartException e) {
+        markOperLogFailed();
+        log.warn("multipart 请求异常: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Result.error(400, "上传请求格式错误"));
     }
 }

@@ -2,15 +2,23 @@ package org.example.biyeshejibackend.config;
 
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import jakarta.annotation.PostConstruct;
 import org.example.biyeshejibackend.service.SysOperLogService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
 /**
- * Web 统一配置：跨域 + 登录拦截器 + 操作日志拦截器 + Knife4j 文档信息。
+ * Web 统一配置：跨域 + 登录拦截器 + 操作日志拦截器 + 上传静态资源映射 + Knife4j 文档信息。
  * <p>
  * 说明：原来的 {@code CorsConfig} 已合并到本类，避免两个 WebMvcConfigurer 重复注册跨域映射。
  */
@@ -27,13 +35,27 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/webjars/**",
             "/v3/api-docs/**",
             "/swagger-ui/**",
-            "/swagger-resources/**"
+            "/swagger-resources/**",
+            "/uploads/**"          // 上传静态资源：浏览器 <img> 不带 token，必须免登录
     };
 
     private final SysOperLogService sysOperLogService;
+    private final String uploadDir;
 
-    public WebMvcConfig(SysOperLogService sysOperLogService) {
+    public WebMvcConfig(SysOperLogService sysOperLogService,
+                        @Value("${file.upload-dir:./uploads}") String uploadDir) {
         this.sysOperLogService = sysOperLogService;
+        this.uploadDir = uploadDir;
+    }
+
+    /** 启动时创建上传目录 */
+    @PostConstruct
+    public void initUploadDir() {
+        try {
+            Files.createDirectories(Paths.get(uploadDir));
+        } catch (IOException e) {
+            throw new IllegalStateException("无法创建上传目录: " + uploadDir, e);
+        }
     }
 
     @Override
@@ -48,6 +70,18 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .allowedHeaders("*")
                 .allowCredentials(true)
                 .maxAge(3600);
+    }
+
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        // /uploads/** → ${file.upload-dir} 本地目录
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        String location = root.toUri().toString();
+        if (!location.endsWith("/")) {
+            location = location + "/";
+        }
+        registry.addResourceHandler("/uploads/**")
+                .addResourceLocations(location);
     }
 
     @Override
