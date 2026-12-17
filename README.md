@@ -13,7 +13,8 @@ digital-mall/
 │   ├── backfill_user_role.sql      给无角色绑定的老用户补 USER（幂等）
 │   ├── p1_3_filter_tag.sql         P1-3 结构：options_json、pms_tag、pms_spu_tag
 │   ├── p1_3_seed_demo.sql          P1-3 演示数据（品牌/参数模板/3 个商品/标签，会清空相关表）
-│   └── p1_4_seed_sku.sql           P1-4 演示 SKU（幂等：清空 SKU + 显式 id 1~6）+ 店铺改名
+│   ├── p1_4_seed_sku.sql           P1-4 演示 SKU（幂等：清空 SKU + 显式 id 1~6）+ 店铺改名
+│   └── p1_5_seed_address.sql       P1-5 演示收货地址（user/admin/merchant 各 1 条默认地址，幂等）
 ├── 启动全部.bat            一键启动前后端（Windows）
 └── .gitignore              统一忽略规则（前后端共用）
 ```
@@ -61,7 +62,7 @@ npm run dev
 
 - MySQL 8.0.35，库名 `digital_mall`，端口 3306
 - 重建默认账号数据：`sql/seed_default_accounts.sql`（**会清空 sys_user、sys_user_role，仅用于开发/演示库**）
-- 演示商品数据：`sql/p1_3_seed_demo.sql`、`sql/p1_4_seed_sku.sql`（**会清空相关表，仅用于开发/演示库**）
+- 演示商品数据：`sql/p1_3_seed_demo.sql`、`sql/p1_4_seed_sku.sql`、`sql/p1_5_seed_address.sql`（**会清空相关表，仅用于开发/演示库**）
 - 后端配置见 `biyesheji-backend/src/main/resources/application{-dev,prod,test}.properties`
 
 ## 接口开发规范（重要）
@@ -106,6 +107,12 @@ npm run dev
 | `DELETE /omsCart` | 清空（逻辑删除，按 userId 过滤） |
 | `GET /sysUser/info` | 当前登录用户信息 |
 | `POST /pmsSpu/filter`、`POST /pmsSpu/search` | 商品筛选 / 搜索（只返回审核通过且上架；匿名 401） |
+| `POST /omsOrderMain/submit` | 整车下单（`{addressId, remark}`；按店铺拆子单 + 条件扣库存，任一失败整体回滚 + 清空购物车；订单号=时间戳+6 位随机） |
+| `POST /omsOrderMain/pay` | 模拟支付（`{orderNo, payMethod?}`；仅支持 SIMULATED，写成功流水 + 主单转待发货；重复支付/已取消 400） |
+| `GET /omsOrderMain/my?current&size` | 我的订单分页（仅主订单，按 id 倒序） |
+| `GET /omsOrderMain/{orderNo}` | 订单详情（主单 + 子单 + 明细；非本人/不存在统一 404） |
+| `POST /omsOrderMain/cancel/{orderNo}` | 取消未支付订单（条件更新 + 回补库存；已支付/已取消 400） |
+| `GET /umsAddress/my` | 我的收货地址（默认在前；完整地址 CRUD 留 P5） |
 
 ### 后台（`@RequireRole`）
 
@@ -113,6 +120,7 @@ npm run dev
 |---|---|---|
 | `GET /sysUser/page` | ADMIN | 用户分页 |
 | `GET /pmsSpu/admin/page` | ADMIN, MERCHANT | 商品管理（含待审/下架；MERCHANT 按 shopId 只看本店） |
+| `GET /omsOrderMain/admin/page?current&size&status` | ADMIN, MERCHANT | 订单管理（含全部状态；MERCHANT 按子单 EXISTS 仅看含本店子单的订单） |
 | `POST /categories`、`DELETE /categories/{id}` | ADMIN, MERCHANT | 分类写 |
 | `POST /pmsSpu` | ADMIN, MERCHANT | 新增商品 |
 | `PUT /pmsSpu/{id}` | ADMIN, MERCHANT | 更新商品 |
@@ -150,3 +158,12 @@ npm run dev
   `syncSpuTags` 会先删光旧关联再重建，PUT 未传 `paramValues` 时不能调用（否则清空标签）。
 - **官方选项判断**：`PmsSpuParamValueServiceImpl` / `PmsTagServiceImpl` 里用 `optionsJson.contains("\"" + val + "\"")`
   判断是否官方值，值互为包含关系时可能误判，P2 改为 JSON 解析后精确比较。
+
+## 待办（P5 / 后续）
+
+- **前端下单/订单页**：`Checkout.vue`（`/checkout` 地址选择 + 清单 + 提交）、`Orders.vue`（`/orders` 我的订单 + 详情 + 模拟支付/取消）；后端接口已就绪（submit/pay/my/{orderNo}/cancel/admin/page + /umsAddress/my）
+- **地址完整 CRUD**：当前只有 `GET /umsAddress/my` + seed 3 条地址；新增/编辑/删除/设默认留 P5
+- **支付失败流水**：当前仅 SIMULATED 成功路径（`pay_status=1`）；失败流水需 `REQUIRES_NEW` 落库（避免随业务异常回滚）再补
+- **商家端订单明细过滤**：`admin/page` 目前只返回主单，MERCHANT 按 `oms_order_sub` EXISTS 过滤；商家看本店子单/明细的接口待补
+- **管理端页面**：`/pmsSpu/admin/page`、`/omsOrderMain/admin/page` 接口已有，后台页面待补
+- **订单 `sales` 统计**：下单/支付后可累加 `pms_spu.sales`（可选优化，未做）
