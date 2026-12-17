@@ -31,6 +31,12 @@ public interface OmsOrderMainService extends IService<OmsOrderMain> {
     /** 订单详情：本人订单 + 子订单 + 明细（非本人统一 404） */
     OrderDetailVO detail(Long userId, String orderNo);
 
+    /**
+     * 管理端订单详情（ADMIN / MERCHANT）。
+     * ADMIN：任意订单 + 全部子单/明细；MERCHANT：仅含本店子单的订单，且只返回本店子单/明细（无本店子单 → 404）。
+     */
+    OrderDetailVO adminDetail(String orderNo);
+
     /** 取消未支付订单：条件更新 + 回补库存 */
     void cancel(Long userId, String orderNo);
 

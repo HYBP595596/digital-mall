@@ -81,4 +81,14 @@ public class OmsOrderMainController {
                                                  @RequestParam(required = false) Byte status) {
         return Result.success(omsOrderMainService.adminPage(current, size, status));
     }
+
+    /**
+     * 管理端订单详情（ADMIN / MERCHANT）：ADMIN 全部子单/明细；
+     * MERCHANT 仅含本店子单的订单且只返回本店子单/明细（无本店子单 → 404）。
+     */
+    @RequireRole({"ADMIN", "MERCHANT"})
+    @GetMapping("/admin/{orderNo}")
+    public Result<OrderDetailVO> adminDetail(@PathVariable String orderNo) {
+        return Result.success(omsOrderMainService.adminDetail(orderNo));
+    }
 }

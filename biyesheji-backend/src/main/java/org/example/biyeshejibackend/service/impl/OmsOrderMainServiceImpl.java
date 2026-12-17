@@ -344,13 +344,55 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
         if (main == null || !Objects.equals(main.getUserId(), userId)) {
             throw new BizException(404, "订单不存在");
         }
-        List<OmsOrderSub> subs = omsOrderSubService.list(new LambdaQueryWrapper<OmsOrderSub>()
-                .eq(OmsOrderSub::getMainId, main.getId())
-                .orderByAsc(OmsOrderSub::getId));
-        List<OmsOrderItem> items = omsOrderItemService.list(new LambdaQueryWrapper<OmsOrderItem>()
-                .eq(OmsOrderItem::getMainId, main.getId())
-                .orderByAsc(OmsOrderItem::getId));
+        return buildDetail(main, listSubs(main.getId()), listItems(main.getId()));
+    }
 
+    // ==================== adminDetail ====================
+    @Override
+    public OrderDetailVO adminDetail(String orderNo) {
+        OmsOrderMain main = getByOrderNo(orderNo);
+        if (main == null) {
+            throw new BizException(404, "订单不存在");
+        }
+        List<OmsOrderSub> subs = listSubs(main.getId());
+        List<OmsOrderItem> items = listItems(main.getId());
+
+        if ("MERCHANT".equals(UserContext.getRole())) {
+            Long shopId = currentUserShopId();
+            if (shopId == null) {
+                throw new BizException(404, "订单不存在");
+            }
+            List<OmsOrderSub> mySubs = subs.stream()
+                    .filter(s -> Objects.equals(s.getShopId(), shopId))
+                    .toList();
+            if (mySubs.isEmpty()) {
+                throw new BizException(404, "订单不存在");
+            }
+            Set<Long> mySubIds = mySubs.stream().map(OmsOrderSub::getId).collect(Collectors.toSet());
+            List<OmsOrderItem> myItems = items.stream()
+                    .filter(it -> mySubIds.contains(it.getSubId()))
+                    .toList();
+            return buildDetail(main, mySubs, myItems);
+        }
+        return buildDetail(main, subs, items);
+    }
+
+    private List<OmsOrderSub> listSubs(Long mainId) {
+        return omsOrderSubService.list(new LambdaQueryWrapper<OmsOrderSub>()
+                .eq(OmsOrderSub::getMainId, mainId)
+                .orderByAsc(OmsOrderSub::getId));
+    }
+
+    private List<OmsOrderItem> listItems(Long mainId) {
+        return omsOrderItemService.list(new LambdaQueryWrapper<OmsOrderItem>()
+                .eq(OmsOrderItem::getMainId, mainId)
+                .orderByAsc(OmsOrderItem::getId));
+    }
+
+    /** 纯组装：main + subs（嵌套 items + 店铺名） */
+    private OrderDetailVO buildDetail(OmsOrderMain main,
+                                      List<OmsOrderSub> subs,
+                                      List<OmsOrderItem> items) {
         Set<Long> shopIds = subs.stream().map(OmsOrderSub::getShopId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, UmsShop> shopMap = shopIds.isEmpty() ? Map.of()

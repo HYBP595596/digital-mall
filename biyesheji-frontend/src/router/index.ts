@@ -34,9 +34,10 @@ const router = createRouter({
         { path: 'category', name: 'Category', component: () => import('@/views/admin/Category.vue') },
         { path: 'shop-audit', name: 'ShopAudit', component: () => import('@/views/admin/ShopAudit.vue'), meta: { roles: ['ADMIN'] } },
         { path: 'spu-audit', name: 'SpuAudit', component: () => import('@/views/admin/SpuAudit.vue'), meta: { roles: ['ADMIN'] } },
-        // 以下两个先挂占位页，等业务写完再替换成真实页面
-        { path: 'my-orders', name: 'MyOrders', component: () => import('@/views/admin/ComingSoon.vue') },
-        { path: 'all-orders', name: 'AllOrders', component: () => import('@/views/admin/ComingSoon.vue') },
+        { path: 'my-orders', name: 'MyOrders', component: () => import('@/views/admin/MyOrders.vue'), meta: { roles: ['MERCHANT'] } },
+        { path: 'all-orders', name: 'AllOrders', component: () => import('@/views/admin/AllOrders.vue'), meta: { roles: ['ADMIN'] } },
+        { path: 'orders/:orderNo', name: 'AdminOrderDetail', component: () => import('@/views/admin/OrderDetail.vue'), meta: { roles: ['ADMIN', 'MERCHANT'] } },
+        { path: 'oper-log', name: 'OperLog', component: () => import('@/views/admin/OperLog.vue'), meta: { roles: ['ADMIN'] } },
       ],
     },
 

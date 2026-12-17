@@ -148,4 +148,17 @@ export const orderApi = {
   cancel(orderNo: string): Promise<void> {
     return http.post<void>(`/omsOrderMain/cancel/${orderNo}`)
   },
+
+  /** 管理端订单分页（ADMIN 全部；MERCHANT 仅含本店子单的订单；status 可选过滤） */
+  adminPage(params: { current?: number; size?: number; status?: number } = {}): Promise<PageResult<OrderMain>> {
+    const current = params.current ?? 1
+    const size = params.size ?? 10
+    const st = params.status != null ? `&status=${params.status}` : ''
+    return http.get<PageResult<OrderMain>>(`/omsOrderMain/admin/page?current=${current}&size=${size}${st}`)
+  },
+
+  /** 管理端订单详情（ADMIN 全部子单；MERCHANT 只返回本店子单/明细，无本店子单 404） */
+  adminDetail(orderNo: string): Promise<OrderDetail> {
+    return http.get<OrderDetail>(`/omsOrderMain/admin/${orderNo}`)
+  },
 }

@@ -43,6 +43,11 @@
           <el-icon><List /></el-icon>
           <span>全平台订单</span>
         </el-menu-item>
+
+        <el-menu-item v-if="role === 'ADMIN'" index="/admin/oper-log">
+          <el-icon><Document /></el-icon>
+          <span>操作日志</span>
+        </el-menu-item>
       </el-menu>
     </el-aside>
 
@@ -71,7 +76,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Check, DataLine, List, Menu, ShoppingCart } from '@element-plus/icons-vue'
+import { Check, DataLine, Document, List, Menu, ShoppingCart } from '@element-plus/icons-vue'
 import { userApi, type UserInfo } from '@/api/user'
 import { clearSession, getRole, getUserInfo, roleLabel, type UserRole } from '@/utils/auth'
 
