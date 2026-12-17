@@ -48,6 +48,15 @@ npm run dev
 
 前端所有请求走 `/api` 前缀，由 Vite 代理去掉前缀后转发到 `http://localhost:8081`。
 
+### 上传目录定位
+
+- 配置：`file.upload-dir=${FILE_UPLOAD_DIR:./uploads}`（相对**进程工作目录**）
+- **标准启动**（`启动全部.bat` 的 `/d` 参数 / IDEA 运行主类 / 在 `biyesheji-backend` 下 `mvnw spring-boot:run`）→ 工作目录 = `biyesheji-backend/` → 上传落在 `biyesheji-backend/uploads/`
+- **不要从项目根直接 `java -jar`**（cwd 是项目根，上传会落到项目根的 `uploads/`）
+- 启动日志会打印 `上传目录: <绝对路径>`——跑一次核对落点
+- 换目录：设环境变量 `FILE_UPLOAD_DIR=/your/path`（绝对路径）
+- `uploads/` 在 `.gitignore`，重启/换机不保留
+
 ## 默认账号
 
 密码统一 `123456`（BCrypt 存储）：

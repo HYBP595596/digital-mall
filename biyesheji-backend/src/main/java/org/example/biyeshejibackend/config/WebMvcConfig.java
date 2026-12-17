@@ -3,6 +3,7 @@ package org.example.biyeshejibackend.config;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import jakarta.annotation.PostConstruct;
+import lombok.extern.slf4j.Slf4j;
 import org.example.biyeshejibackend.service.SysOperLogService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -22,6 +23,7 @@ import java.nio.file.Paths;
  * <p>
  * 说明：原来的 {@code CorsConfig} 已合并到本类，避免两个 WebMvcConfigurer 重复注册跨域映射。
  */
+@Slf4j
 @Configuration
 public class WebMvcConfig implements WebMvcConfigurer {
 
@@ -48,11 +50,13 @@ public class WebMvcConfig implements WebMvcConfigurer {
         this.uploadDir = uploadDir;
     }
 
-    /** 启动时创建上传目录 */
+    /** 启动时创建上传目录并打印绝对路径（方便核对落点） */
     @PostConstruct
     public void initUploadDir() {
         try {
-            Files.createDirectories(Paths.get(uploadDir));
+            Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+            Files.createDirectories(root);
+            log.info("上传目录: {}", root);
         } catch (IOException e) {
             throw new IllegalStateException("无法创建上传目录: " + uploadDir, e);
         }
