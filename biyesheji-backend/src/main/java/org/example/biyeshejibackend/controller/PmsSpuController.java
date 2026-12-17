@@ -3,9 +3,12 @@ package org.example.biyeshejibackend.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import jakarta.validation.Valid;
+import org.example.biyeshejibackend.common.BizException;
 import org.example.biyeshejibackend.common.RequireRole;
 import org.example.biyeshejibackend.common.Result;
 import org.example.biyeshejibackend.dto.SearchRequest;
+import org.example.biyeshejibackend.dto.SpuAuditDTO;
 import org.example.biyeshejibackend.dto.SpuFilterRequest;
 import org.example.biyeshejibackend.entity.PmsSpu;
 import org.example.biyeshejibackend.entity.UmsShop;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 商品 SPU 接口。
@@ -80,12 +84,14 @@ public class PmsSpuController {
      * 管理/商家端商品分页：不过滤审核/上架状态，可看全部（含待审/下架）。
      * <p>
      * 不在匿名白名单；ADMIN 看全部，MERCHANT 只看自己店铺的商品（按 JWT userId 查 ums_shop）。
+     * 可选 {@code auditStatus} 过滤：待审列表用 {@code ?auditStatus=0}（商品审核复用同一接口）。
      */
     @RequireRole({"ADMIN", "MERCHANT"})
     @GetMapping("/admin/page")
     public Result<IPage<PmsSpu>> adminPage(@RequestParam(defaultValue = "1") long current,
                                            @RequestParam(defaultValue = "10") long size,
-                                           @RequestParam(required = false) String keyword) {
+                                           @RequestParam(required = false) String keyword,
+                                           @RequestParam(required = false) Byte auditStatus) {
         LambdaQueryWrapper<PmsSpu> w = new LambdaQueryWrapper<>();
         if ("MERCHANT".equals(UserContext.getRole())) {
             Long shopId = currentUserShopId();
@@ -96,6 +102,9 @@ public class PmsSpuController {
                 return Result.success(empty);
             }
             w.eq(PmsSpu::getShopId, shopId);
+        }
+        if (auditStatus != null) {
+            w.eq(PmsSpu::getAuditStatus, auditStatus);
         }
         if (keyword != null && !keyword.isBlank()) {
             w.like(PmsSpu::getName, keyword);
@@ -138,59 +147,124 @@ public class PmsSpuController {
         return shop == null ? null : shop.getId();
     }
 
-    // TODO(P2): 水平越权校验——以下四处都要校验 shopId 归属（或 ADMIN）
-    //   1) POST /pmsSpu           —— 请求体 shopId 可伪造别家
-    //   2) PUT  /pmsSpu/{id}      —— 请求体 shopId / 原 spu.shopId 可伪造
-    //   3) DELETE /pmsSpu/{id}    —— 需查原 spu.shopId
-    //   4) POST /pmsSpu/publish   —— 请求体 shopId（现仅判非空，未判归属）
+    // 水平越权校验（原 TODO(P2) 已在此收紧）：
+    //   商家（非 ADMIN）的 create/update/delete/publish 一律以 ums_shop 中当前用户的店铺为准，
+    //   忽略请求体里的 shopId；update/delete 校验原商品 shopId 归属，不通过统一 404「商品不存在」。
+    //   商家写入强制 audit_status=0、status=0（待审核），防止绕过审核直接上架。
 
-    /** 新增商品（管理员 / 商家） */
+    /** 新增商品（管理员 / 商家；商家强制待审 + 自动归属自己店铺） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PostMapping
     public Result<PmsSpu> create(@RequestBody PmsSpu spu) {
+        if (!"ADMIN".equals(UserContext.getRole())) {
+            UmsShop shop = currentShop();
+            if (shop == null) {
+                throw new BizException(400, "请先完成商家入驻");
+            }
+            spu.setShopId(shop.getId());          // 忽略请求体 shopId
+            spu.setAuditStatus((byte) 0);
+            spu.setStatus((byte) 0);
+            spu.setSales(0);
+            spu.setAuditReason(null);
+        } else if (spu.getShopId() == null) {
+            throw new BizException(400, "请指定店铺 shopId");
+        }
+        spu.setId(null);
+        spu.setDeleted(null);
         pmsSpuService.save(spu);
         return Result.success(spu);
     }
 
-    /** 修改商品（管理员 / 商家） */
+    /** 修改商品（管理员 / 商家；商家只能改自己店、编辑后重新待审、不能改销量/删除标记） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PutMapping("/{id}")
     public Result<?> update(@PathVariable Long id, @RequestBody PmsSpu spu) {
-        spu.setId(id);
+        if (!"ADMIN".equals(UserContext.getRole())) {
+            PmsSpu existing = pmsSpuService.getById(id);
+            UmsShop shop = currentShop();
+            if (existing == null || shop == null
+                    || !Objects.equals(existing.getShopId(), shop.getId())) {
+                throw new BizException(404, "商品不存在");
+            }
+            spu.setId(id);
+            spu.setShopId(existing.getShopId());     // 不允许改店
+            spu.setAuditStatus((byte) 0);            // 编辑后重新待审
+            spu.setStatus((byte) 0);
+            spu.setAuditReason(null);                // 清旧驳回原因
+            spu.setSales(existing.getSales());       // 销量不可篡改
+            spu.setDeleted(existing.getDeleted());   // 删除标记不可篡改
+        } else {
+            spu.setId(id);
+        }
         pmsSpuService.updateById(spu);
         return Result.success();
     }
 
-    /** 删除商品（管理员 / 商家；逻辑删除） */
+    /** 删除商品（管理员 / 商家；逻辑删除；商家只能删自己店） */
     @RequireRole({"ADMIN", "MERCHANT"})
     @DeleteMapping("/{id}")
     public Result<?> delete(@PathVariable Long id) {
+        if (!"ADMIN".equals(UserContext.getRole())) {
+            PmsSpu existing = pmsSpuService.getById(id);
+            UmsShop shop = currentShop();
+            if (existing == null || shop == null
+                    || !Objects.equals(existing.getShopId(), shop.getId())) {
+                throw new BizException(404, "商品不存在");
+            }
+        }
         pmsSpuService.removeById(id);
         return Result.success();
     }
 
     /**
-     * 发布商品（商家端）：自动设置待审核状态。
+     * 发布商品（商家端 / 管理员）：强制待审、下架、销量归零。
      * <p>
-     * 当前登录用户来自 JWT，真实业务应根据 userId 查出店铺 id 赋给 shopId；
-     * 这里保留原有行为，要求请求体里必须带 shopId。
+     * 商家：shopId 自动取当前用户的 ums_shop（忽略请求体），未入驻返回 400；
+     * 管理员：必须显式传 shopId。
      */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PostMapping("/publish")
-    public Result<?> publish(@RequestBody PmsSpu spu) {
-        Long userId = UserContext.getUserId();
-        if (userId == null) {
-            return Result.error(401, "未登录");
+    public Result<PmsSpu> publish(@RequestBody PmsSpu spu) {
+        if (!"ADMIN".equals(UserContext.getRole())) {
+            UmsShop shop = currentShop();
+            if (shop == null) {
+                throw new BizException(400, "请先完成商家入驻");
+            }
+            spu.setShopId(shop.getId());
+        } else if (spu.getShopId() == null) {
+            throw new BizException(400, "请指定店铺 shopId");
         }
-        if (spu.getShopId() == null) {
-            return Result.error(400, "请先指定店铺 shopId（待接入店铺模块）");
-        }
-
-        // audit_status: 0待审 1通过 2驳回
+        spu.setId(null);
+        spu.setDeleted(null);
         spu.setAuditStatus((byte) 0);
+        spu.setStatus((byte) 0);
         spu.setSales(0);
+        spu.setAuditReason(null);
         pmsSpuService.save(spu);
         return Result.success(spu);
+    }
+
+    /**
+     * 商品审核（仅管理员）：通过(1) → 已审核且上架；驳回(2) → 已驳回且下架，驳回必须填原因。
+     * 只允许审核待审商品（条件更新 WHERE audit_status=0 防重复审核）。
+     */
+    @RequireRole({"ADMIN"})
+    @PostMapping("/audit/{id}")
+    public Result<?> audit(@PathVariable Long id, @Valid @RequestBody SpuAuditDTO dto) {
+        pmsSpuService.audit(id, dto);
+        return Result.success();
+    }
+
+    /** 当前登录用户的店铺（商家）；没有店铺返回 null */
+    private UmsShop currentShop() {
+        Long userId = UserContext.getUserId();
+        if (userId == null) {
+            return null;
+        }
+        return umsShopService.getOne(new LambdaQueryWrapper<UmsShop>()
+                .eq(UmsShop::getUserId, userId)
+                .orderByAsc(UmsShop::getId)
+                .last("LIMIT 1"), false);
     }
 
     /**

@@ -14,6 +14,7 @@
       <div class="nav-right">
         <el-button link @click="goCart">购物车</el-button>
         <el-button link @click="goOrders">我的订单</el-button>
+        <el-button v-if="!isBackOffice()" link @click="goShopApply">申请入驻</el-button>
         <span class="user">{{ userInfo.nickname || userInfo.username || '游客' }}</span>
         <el-button v-if="isBackOffice()" type="primary" link @click="router.push('/admin')">
           进入办公区
@@ -287,6 +288,15 @@ const goOrders = () => {
     return
   }
   router.push('/orders')
+}
+
+const goShopApply = () => {
+  if (!isLoggedIn()) {
+    ElMessage.info('请先登录')
+    router.push({ path: '/login', query: { redirect: '/shop-apply' } })
+    return
+  }
+  router.push('/shop-apply')
 }
 
 // ---------------- 用户操作 ----------------

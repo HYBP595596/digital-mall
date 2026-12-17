@@ -107,6 +107,8 @@ npm run dev
 | `DELETE /omsCart` | 清空（逻辑删除，按 userId 过滤） |
 | `GET /sysUser/info` | 当前登录用户信息 |
 | `POST /pmsSpu/filter`、`POST /pmsSpu/search` | 商品筛选 / 搜索（只返回审核通过且上架；匿名 401） |
+| `POST /umsShopApply/apply` | 提交商家入驻申请（`{shopName, idCard}`；已有店铺/已有待审申请 400） |
+| `GET /umsShopApply/my` | 我的入驻申请记录（按 id 倒序） |
 | `POST /omsOrderMain/submit` | 整车下单（`{addressId, remark}`；按店铺拆子单 + 条件扣库存，任一失败整体回滚 + 清空购物车；订单号=时间戳+6 位随机） |
 | `POST /omsOrderMain/pay` | 模拟支付（`{orderNo, payMethod?}`；仅支持 SIMULATED，写成功流水 + 主单转待发货；重复支付/已取消 400） |
 | `GET /omsOrderMain/my?current&size` | 我的订单分页（仅主订单，按 id 倒序） |
@@ -119,13 +121,16 @@ npm run dev
 | 接口 | 角色 | 说明 |
 |---|---|---|
 | `GET /sysUser/page` | ADMIN | 用户分页 |
-| `GET /pmsSpu/admin/page` | ADMIN, MERCHANT | 商品管理（含待审/下架；MERCHANT 按 shopId 只看本店） |
+| `GET /pmsSpu/admin/page` | ADMIN, MERCHANT | 商品管理（含待审/下架；MERCHANT 按 shopId 只看本店；可选 `auditStatus` 过滤，`?auditStatus=0` 即待审列表） |
+| `POST /pmsSpu/audit/{id}` | ADMIN | 商品审核（`{auditStatus:1\|2, auditReason?}`；通过即上架 status=1，驳回 status=0 且原因必填；只审待审商品） |
 | `GET /omsOrderMain/admin/page?current&size&status` | ADMIN, MERCHANT | 订单管理（含全部状态；MERCHANT 按子单 EXISTS 仅看含本店子单的订单） |
+| `GET /umsShopApply/admin/page?current&size&status` | ADMIN | 入驻申请分页（可选 `status` 过滤） |
+| `POST /umsShopApply/audit/{id}` | ADMIN | 入驻审核（`{status:1\|2, remark?}`；通过→事务建店(shop_logo 空)+绑 MERCHANT 角色且不删 USER；驳回原因必填；通过后用户需**重新登录**生效） |
 | `POST /categories`、`DELETE /categories/{id}` | ADMIN, MERCHANT | 分类写 |
-| `POST /pmsSpu` | ADMIN, MERCHANT | 新增商品 |
-| `PUT /pmsSpu/{id}` | ADMIN, MERCHANT | 更新商品 |
-| `DELETE /pmsSpu/{id}` | ADMIN, MERCHANT | 删除商品 |
-| `POST /pmsSpu/publish` | ADMIN, MERCHANT | 发布（强制待审） |
+| `POST /pmsSpu` | ADMIN, MERCHANT | 新增商品（商家：shopId 自动取自己店铺，强制 audit=0/status=0/sales=0；ADMIN 需显式 shopId） |
+| `PUT /pmsSpu/{id}` | ADMIN, MERCHANT | 更新商品（商家只能改自己店，编辑后重新待审；不改销量/删除标记/店铺） |
+| `DELETE /pmsSpu/{id}` | ADMIN, MERCHANT | 删除商品（商家只能删自己店，不通过 404） |
+| `POST /pmsSpu/publish` | ADMIN, MERCHANT | 发布（商家 shopId 自动取自己店铺，无店 400；强制待审、下架、销量归零） |
 
 ### 完全免登录（`WebMvcConfig.EXCLUDE_PATHS`，不区分方法）
 
@@ -144,15 +149,14 @@ npm run dev
   - **分类 / 搜索 / 顶栏登录按钮** → `redirect: route.fullPath`（当前在 `/`）
   - **直接访问 `/cart` 被守卫拦截** → `/cart` 的 `beforeEnter` 带 `redirect: to.fullPath`
   - **`/checkout`、`/orders`、`/orders/:orderNo` 同样在 `beforeEnter` 里带 `redirect: to.fullPath`**；下单为整车结算（Checkout.vue），支付/取消用 `ElMessageBox.confirm` 弹窗，订单详情为独立页面 `OrderDetail.vue`
+  - **`/shop-apply`（入驻申请）放在前台**：`/admin` 父守卫会把 USER 踢回前台，申请入驻的恰恰是 USER；Home/SpuDetail 顶栏对非后台用户显示「申请入驻」。`/admin/shop-audit`、`/admin/spu-audit` 子路由带 `meta.roles: ['ADMIN']`，`/admin` 父守卫校验后非 ADMIN 跳回 `/admin/dashboard`
+  - **商家入驻/审核演示流程**：注册新账号 → `/shop-apply` 提交申请 → 管理员 `/admin/shop-audit` 通过（自动建店 + 绑 MERCHANT）→ **重新登录**拿新 role → 发布商品（`POST /pmsSpu` 或 `/pmsSpu/publish`，shopId 自动取自己店铺）→ 管理员 `/admin/spu-audit` 审核通过即上架；`user(3)` 保留做买家演示
 - **登录成功后**：读 `route.query.redirect`，做三重校验（`startsWith('/')` && `!startsWith('//')` && `router.resolve(target).path !== '/login'`）后 `router.replace(redirect)`；无合法 redirect 时按角色 `router.replace` 到 `/admin` 或 `/`
 - **`router.replace` 而非 `push`**：登录页不进浏览器历史，后退不回登录页
 - 已知小瑕疵：`?redirect=/nope`（不存在的路径）通过校验后会被 catch-all 再导回 `/login`；`/spu/:id` 等的 `route.fullPath` 回跳正常
 
 ## 待办（P2）
 
-- **水平越权校验**：`PmsSpuController` 的 `POST /pmsSpu`、`PUT /pmsSpu/{id}`、`DELETE /pmsSpu/{id}`、
-  `POST /pmsSpu/publish` 都尚未校验 `shopId` 是否属于当前用户（`@RequireRole` 只解决垂直越权）。
-  详见代码里的 `TODO(P2)`。
 - **标签同步未接入写接口**：`PmsTagService.syncSpuTags(spuId, paramValues, featureTags)` 已实现，
   但还没有在商品发布/编辑保存时调用（等商品发布流程接入后再挂）；当前演示数据由 `p1_3_seed_demo.sql` 写入。
   接入时注意：`POST/PUT /pmsSpu` 现有请求体是 `PmsSpu` 实体，需新增 DTO 携带 `paramValues` + `featureTags`；
@@ -165,5 +169,9 @@ npm run dev
 - **地址完整 CRUD**：当前只有 `GET /umsAddress/my` + seed 3 条地址；新增/编辑/删除/设默认留 P5
 - **支付失败流水**：当前仅 SIMULATED 成功路径（`pay_status=1`）；失败流水需 `REQUIRES_NEW` 落库（避免随业务异常回滚）再补
 - **商家端订单明细过滤**：`admin/page` 目前只返回主单，MERCHANT 按 `oms_order_sub` EXISTS 过滤；商家看本店子单/明细的接口待补
-- **管理端页面**：`/pmsSpu/admin/page`、`/omsOrderMain/admin/page` 接口已有，后台页面待补
+- **商家发布商品页**：`POST /pmsSpu`、`/pmsSpu/publish` 接口已就绪（shopId 自动取），前端 SPU 表单 + SKU + 参数值 + 图片页面待补（发布商品页工作量较大）
+- **商家查看自己待审商品详情**：公开 `GET /pmsSpu/{id}` 只返回已审核上架商品，商家待审商品在详情页 404；需另开 `GET /pmsSpu/admin/{id}`（ADMIN/MERCHANT + 归属校验）
+- **管理端剩余页面**：`/pmsSpu/admin/page`、`/omsOrderMain/admin/page` 接口已有，后台「我的订单 / 全平台订单」页面仍是 `ComingSoon` 占位
+- **商家入驻审核页申请人信息**：`/umsShopApply/admin/page` 目前返回申请实体（含 userId），如需显示 username/nickname 需再批量查 sys_user
 - **订单 `sales` 统计**：下单/支付后可累加 `pms_spu.sales`（可选优化，未做）
+- **退款审核（#5b）**：`oms_refund_record` 申请/审核 + 回补库存/退款流水 + OrderDetail 退款入口，依赖订单退款流程，后置

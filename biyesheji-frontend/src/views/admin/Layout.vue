@@ -31,7 +31,12 @@
         <!-- 管理员专属 -->
         <el-menu-item v-if="role === 'ADMIN'" index="/admin/shop-audit">
           <el-icon><Check /></el-icon>
-          <span>商家入驻审核</span>
+          <span>商家审核</span>
+        </el-menu-item>
+
+        <el-menu-item v-if="role === 'ADMIN'" index="/admin/spu-audit">
+          <el-icon><List /></el-icon>
+          <span>商品审核</span>
         </el-menu-item>
 
         <el-menu-item v-if="role === 'ADMIN'" index="/admin/all-orders">

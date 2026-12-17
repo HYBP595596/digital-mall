@@ -6,6 +6,7 @@
       <span class="spacer" />
       <el-button link @click="goCart">购物车</el-button>
       <el-button link @click="goOrders">我的订单</el-button>
+      <el-button v-if="!isBackOffice()" link @click="goShopApply">申请入驻</el-button>
       <span class="user">{{ userInfo.nickname || userInfo.username || '游客' }}</span>
     </header>
 
@@ -153,7 +154,7 @@ import { skuApi, spuApi, type Brand, type Sku, type Spu, type SpuParamValue } fr
 import { tagApi, tagSourceLabel, type Tag } from '@/api/tag'
 import { cartApi } from '@/api/cart'
 import { handleErr } from '@/utils/error'
-import { getUserInfo, isLoggedIn, type CurrentUser } from '@/utils/auth'
+import { getUserInfo, isBackOffice, isLoggedIn, type CurrentUser } from '@/utils/auth'
 
 const route = useRoute()
 const router = useRouter()
@@ -292,6 +293,15 @@ const goOrders = () => {
     return
   }
   router.push('/orders')
+}
+
+const goShopApply = () => {
+  if (!isLoggedIn()) {
+    ElMessage.info('请先登录')
+    router.push({ path: '/login', query: { redirect: '/shop-apply' } })
+    return
+  }
+  router.push('/shop-apply')
 }
 
 const onAddCart = async () => {

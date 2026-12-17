@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { isBackOffice, isLoggedIn } from '@/utils/auth'
+import { getRole, isBackOffice, isLoggedIn } from '@/utils/auth'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -16,23 +16,26 @@ const router = createRouter({
       path: '/admin',
       component: () => import('@/views/admin/Layout.vue'),
       redirect: '/admin/dashboard',
-      // 守卫：未登录踢去登录页；已登录但不是后台角色，回商城前台
-      beforeEnter: (_to, _from, next) => {
+      // 守卫：未登录踢去登录页（带 redirect）；非后台角色回前台；meta.roles 校验（如审核页仅 ADMIN）
+      beforeEnter: (to, _from, next) => {
         if (!isLoggedIn()) {
-          next('/login')
+          next({ path: '/login', query: { redirect: to.fullPath } })
         } else if (!isBackOffice()) {
           next('/')
         } else {
-          next()
+          const roles = to.meta?.roles as string[] | undefined
+          if (roles && !roles.includes(getRole())) next('/admin/dashboard')
+          else next()
         }
       },
       children: [
         { path: '', redirect: '/admin/dashboard' },
         { path: 'dashboard', name: 'Dashboard', component: () => import('@/views/admin/Dashboard.vue') },
         { path: 'category', name: 'Category', component: () => import('@/views/admin/Category.vue') },
-        // 以下三个先挂占位页，等业务写完再替换成真实页面
+        { path: 'shop-audit', name: 'ShopAudit', component: () => import('@/views/admin/ShopAudit.vue'), meta: { roles: ['ADMIN'] } },
+        { path: 'spu-audit', name: 'SpuAudit', component: () => import('@/views/admin/SpuAudit.vue'), meta: { roles: ['ADMIN'] } },
+        // 以下两个先挂占位页，等业务写完再替换成真实页面
         { path: 'my-orders', name: 'MyOrders', component: () => import('@/views/admin/ComingSoon.vue') },
-        { path: 'shop-audit', name: 'ShopAudit', component: () => import('@/views/admin/ComingSoon.vue') },
         { path: 'all-orders', name: 'AllOrders', component: () => import('@/views/admin/ComingSoon.vue') },
       ],
     },
@@ -79,6 +82,15 @@ const router = createRouter({
       path: '/orders/:orderNo',
       name: 'OrderDetail',
       component: () => import('@/views/portal/OrderDetail.vue'),
+      beforeEnter: (to, _from, next) => {
+        if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
+        else next()
+      },
+    },
+    {
+      path: '/shop-apply',
+      name: 'ShopApply',
+      component: () => import('@/views/portal/ShopApply.vue'),
       beforeEnter: (to, _from, next) => {
         if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
         else next()
