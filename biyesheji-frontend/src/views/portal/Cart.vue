@@ -63,7 +63,13 @@
             共 {{ totalQuantity }} 件，合计
             <span class="total-price">¥{{ totalAmount }}</span>
           </span>
-          <el-button @click="onClear">清空购物车</el-button>
+          <div class="footer-right">
+            <span v-if="hasInvalid" class="invalid-tip">购物车含失效商品，请先移除后再结算</span>
+            <el-button @click="onClear">清空购物车</el-button>
+            <el-button type="primary" :disabled="!canCheckout" @click="router.push('/checkout')">
+              去结算
+            </el-button>
+          </div>
         </div>
       </template>
     </main>
@@ -89,9 +95,10 @@ const loading = ref(false)
 const groups = ref<CartShopGroup[]>([])
 const imgBroken = reactive<Record<number, boolean>>({})
 
-const validItems = computed(() =>
-  groups.value.flatMap((g) => g.items).filter((it) => it.valid),
-)
+const allItems = computed(() => groups.value.flatMap((g) => g.items))
+const validItems = computed(() => allItems.value.filter((it) => it.valid))
+const hasInvalid = computed(() => allItems.value.some((it) => !it.valid))
+const canCheckout = computed(() => validItems.value.length > 0 && !hasInvalid.value)
 const totalQuantity = computed(() =>
   validItems.value.reduce((sum, it) => sum + (it.quantity ?? 0), 0),
 )
@@ -276,6 +283,15 @@ onMounted(load)
   padding: 12px 16px;
   background: #fff;
   border-radius: 4px;
+}
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.invalid-tip {
+  font-size: 12px;
+  color: #e6a23c;
 }
 .total {
   font-size: 13px;

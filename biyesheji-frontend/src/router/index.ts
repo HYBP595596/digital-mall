@@ -57,6 +57,33 @@ const router = createRouter({
         else next()
       },
     },
+    {
+      path: '/checkout',
+      name: 'Checkout',
+      component: () => import('@/views/portal/Checkout.vue'),
+      beforeEnter: (to, _from, next) => {
+        if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
+        else next()
+      },
+    },
+    {
+      path: '/orders',
+      name: 'Orders',
+      component: () => import('@/views/portal/Orders.vue'),
+      beforeEnter: (to, _from, next) => {
+        if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
+        else next()
+      },
+    },
+    {
+      path: '/orders/:orderNo',
+      name: 'OrderDetail',
+      component: () => import('@/views/portal/OrderDetail.vue'),
+      beforeEnter: (to, _from, next) => {
+        if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
+        else next()
+      },
+    },
 
     // 4. 兜底
     {

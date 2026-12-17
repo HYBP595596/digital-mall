@@ -5,6 +5,7 @@
       <div class="brand">数码商城 · 商品详情</div>
       <span class="spacer" />
       <el-button link @click="goCart">购物车</el-button>
+      <el-button link @click="goOrders">我的订单</el-button>
       <span class="user">{{ userInfo.nickname || userInfo.username || '游客' }}</span>
     </header>
 
@@ -282,6 +283,15 @@ const goCart = () => {
     return
   }
   router.push('/cart')
+}
+
+const goOrders = () => {
+  if (!isLoggedIn()) {
+    ElMessage.info('请先登录')
+    router.push({ path: '/login', query: { redirect: '/orders' } })
+    return
+  }
+  router.push('/orders')
 }
 
 const onAddCart = async () => {

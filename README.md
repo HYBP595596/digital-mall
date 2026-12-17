@@ -143,6 +143,7 @@ npm run dev
   - **购物车入口** → `redirect: '/cart'`
   - **分类 / 搜索 / 顶栏登录按钮** → `redirect: route.fullPath`（当前在 `/`）
   - **直接访问 `/cart` 被守卫拦截** → `/cart` 的 `beforeEnter` 带 `redirect: to.fullPath`
+  - **`/checkout`、`/orders`、`/orders/:orderNo` 同样在 `beforeEnter` 里带 `redirect: to.fullPath`**；下单为整车结算（Checkout.vue），支付/取消用 `ElMessageBox.confirm` 弹窗，订单详情为独立页面 `OrderDetail.vue`
 - **登录成功后**：读 `route.query.redirect`，做三重校验（`startsWith('/')` && `!startsWith('//')` && `router.resolve(target).path !== '/login'`）后 `router.replace(redirect)`；无合法 redirect 时按角色 `router.replace` 到 `/admin` 或 `/`
 - **`router.replace` 而非 `push`**：登录页不进浏览器历史，后退不回登录页
 - 已知小瑕疵：`?redirect=/nope`（不存在的路径）通过校验后会被 catch-all 再导回 `/login`；`/spu/:id` 等的 `route.fullPath` 回跳正常
@@ -161,7 +162,6 @@ npm run dev
 
 ## 待办（P5 / 后续）
 
-- **前端下单/订单页**：`Checkout.vue`（`/checkout` 地址选择 + 清单 + 提交）、`Orders.vue`（`/orders` 我的订单 + 详情 + 模拟支付/取消）；后端接口已就绪（submit/pay/my/{orderNo}/cancel/admin/page + /umsAddress/my）
 - **地址完整 CRUD**：当前只有 `GET /umsAddress/my` + seed 3 条地址；新增/编辑/删除/设默认留 P5
 - **支付失败流水**：当前仅 SIMULATED 成功路径（`pay_status=1`）；失败流水需 `REQUIRES_NEW` 落库（避免随业务异常回滚）再补
 - **商家端订单明细过滤**：`admin/page` 目前只返回主单，MERCHANT 按 `oms_order_sub` EXISTS 过滤；商家看本店子单/明细的接口待补
