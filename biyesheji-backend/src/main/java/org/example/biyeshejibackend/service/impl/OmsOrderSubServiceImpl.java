@@ -6,9 +6,11 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.example.biyeshejibackend.common.BizException;
 import org.example.biyeshejibackend.entity.OmsOrderMain;
 import org.example.biyeshejibackend.entity.OmsOrderSub;
+import org.example.biyeshejibackend.entity.OmsRefundRecord;
 import org.example.biyeshejibackend.entity.UmsShop;
 import org.example.biyeshejibackend.mapper.OmsOrderMainMapper;
 import org.example.biyeshejibackend.mapper.OmsOrderSubMapper;
+import org.example.biyeshejibackend.mapper.OmsRefundRecordMapper;
 import org.example.biyeshejibackend.service.OmsOrderSubService;
 import org.example.biyeshejibackend.service.UmsShopService;
 import org.example.biyeshejibackend.utils.UserContext;
@@ -24,10 +26,14 @@ public class OmsOrderSubServiceImpl extends ServiceImpl<OmsOrderSubMapper, OmsOr
 
     private final OmsOrderMainMapper mainMapper;
     private final UmsShopService umsShopService;
+    private final OmsRefundRecordMapper refundRecordMapper;
 
-    public OmsOrderSubServiceImpl(OmsOrderMainMapper mainMapper, UmsShopService umsShopService) {
+    public OmsOrderSubServiceImpl(OmsOrderMainMapper mainMapper,
+                                  UmsShopService umsShopService,
+                                  OmsRefundRecordMapper refundRecordMapper) {
         this.mainMapper = mainMapper;
         this.umsShopService = umsShopService;
+        this.refundRecordMapper = refundRecordMapper;
     }
 
     @Override
@@ -111,6 +117,13 @@ public class OmsOrderSubServiceImpl extends ServiceImpl<OmsOrderSubMapper, OmsOr
         if (locked == null) {
             throw new BizException(404, "子订单不存在");
         }
+        // 未结退款（0/2/3）检查先于子单状态检查：只要存在未结退款，统一提示退款处理中
+        long openRefund = refundRecordMapper.selectCount(new LambdaQueryWrapper<OmsRefundRecord>()
+                .eq(OmsRefundRecord::getSubOrderNo, locked.getSubOrderNo())
+                .in(OmsRefundRecord::getStatus, (byte) 0, (byte) 2, (byte) 3));
+        if (openRefund > 0) {
+            throw new BizException(400, "退款处理中，不能确认收货");
+        }
         Byte st = locked.getStatus();
         if (st == null || st != 1) {
             throw new BizException(400, "当前状态不能确认收货（" + subStatusText(st) + "）");
@@ -127,10 +140,11 @@ public class OmsOrderSubServiceImpl extends ServiceImpl<OmsOrderSubMapper, OmsOr
     }
 
     /**
-     * 聚合主单状态：全部子单已收货→4；全部子单已发货（含已收货）→3；
+     * 聚合主单状态：全部子单已收货→4；全部子单已发货（含已收货/退款中/已退款）→3；
      * 部分已发货→2；否则→1。仅更新处于 1/2/3 的主单，避免覆盖待付款/已取消/已完成。
      */
-    private void refreshMainStatus(Long mainId) {
+    @Override
+    public void refreshMainStatus(Long mainId) {
         // 主单行已在事务内加锁，这里用锁定读取子单，保证读到其他事务已提交的最新状态
         List<OmsOrderSub> subs = list(new LambdaQueryWrapper<OmsOrderSub>()
                 .eq(OmsOrderSub::getMainId, mainId)
@@ -203,6 +217,7 @@ public class OmsOrderSubServiceImpl extends ServiceImpl<OmsOrderSubMapper, OmsOr
             case 1 -> "已发货";
             case 2 -> "已收货";
             case 3 -> "退款中";
+            case 4 -> "已退款";
             default -> "未知";
         };
     }

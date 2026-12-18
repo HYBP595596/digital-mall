@@ -33,6 +33,12 @@
           <span>发布商品</span>
         </el-menu-item>
 
+        <!-- 管理员和商家都能看（管理员只读，审核由商家操作） -->
+        <el-menu-item v-if="role === 'MERCHANT' || role === 'ADMIN'" index="/admin/refund-audit">
+          <el-icon><Document /></el-icon>
+          <span>退款审核</span>
+        </el-menu-item>
+
         <!-- 管理员专属 -->
         <el-menu-item v-if="role === 'ADMIN'" index="/admin/shop-audit">
           <el-icon><Check /></el-icon>
@@ -47,6 +53,11 @@
         <el-menu-item v-if="role === 'ADMIN'" index="/admin/all-orders">
           <el-icon><List /></el-icon>
           <span>全平台订单</span>
+        </el-menu-item>
+
+        <el-menu-item v-if="role === 'ADMIN'" index="/admin/refund-platform">
+          <el-icon><Check /></el-icon>
+          <span>平台裁决</span>
         </el-menu-item>
 
         <el-menu-item v-if="role === 'ADMIN'" index="/admin/oper-log">

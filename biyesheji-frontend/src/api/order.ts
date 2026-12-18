@@ -1,5 +1,6 @@
 import { http } from './http'
 import type { PageResult } from './category'
+import type { RefundRecord } from './refund'
 
 /** 收货地址，对应后端实体 UmsAddress */
 export interface Address {
@@ -75,8 +76,11 @@ export interface OrderSub {
   subOrderNo: string
   shopId: number
   shopName?: string
+  /** 0待发货 1已发货 2已收货 3退款中 4已退款 */
   status: number
   items: OrderItem[]
+  /** 最新一条退款记录（无退款为 null/undefined） */
+  refundRecord?: RefundRecord | null
 }
 
 /** 订单详情，对应后端 OrderDetailVO：{ main, subs } */
@@ -105,7 +109,7 @@ export function orderStatusLabel(status?: number): string {
   }
 }
 
-/** 子订单状态中文名（0待发货 1已发货 2已收货 3退款中） */
+/** 子订单状态中文名（0待发货 1已发货 2已收货 3退款中 4已退款） */
 export function subStatusLabel(status?: number): string {
   switch (status) {
     case 0:
@@ -116,9 +120,21 @@ export function subStatusLabel(status?: number): string {
       return '已收货'
     case 3:
       return '退款中'
+    case 4:
+      return '已退款'
     default:
       return '未知'
   }
+}
+
+/** 子订单状态对应的 el-tag 类型 */
+export function subStatusTagType(status?: number): 'warning' | 'success' | 'info' | 'danger' {
+  if (status === 0) return 'warning'
+  if (status === 1) return 'success'
+  if (status === 2) return 'info'
+  if (status === 3) return 'warning'
+  if (status === 4) return 'danger'
+  return 'info'
 }
 
 /** 主订单状态对应的 el-tag 类型 */

@@ -32,7 +32,7 @@ public class OmsOrderSub extends BaseEntity {
     private Long shopId;
 
     /**
-     * 0待发货 1已发货 2已收货 3退款中
+     * 0待发货 1已发货 2已收货 3退款中 4已退款
      */
     @TableField("status")
     private Byte status;

@@ -19,10 +19,12 @@ import org.example.biyeshejibackend.entity.OmsOrderItem;
 import org.example.biyeshejibackend.entity.OmsOrderMain;
 import org.example.biyeshejibackend.entity.OmsOrderSub;
 import org.example.biyeshejibackend.entity.OmsPaymentTransaction;
+import org.example.biyeshejibackend.entity.OmsRefundRecord;
 import org.example.biyeshejibackend.entity.PmsSku;
 import org.example.biyeshejibackend.entity.UmsAddress;
 import org.example.biyeshejibackend.entity.UmsShop;
 import org.example.biyeshejibackend.mapper.OmsOrderMainMapper;
+import org.example.biyeshejibackend.mapper.OmsRefundRecordMapper;
 import org.example.biyeshejibackend.mapper.PmsSkuMapper;
 import org.example.biyeshejibackend.service.OmsCartService;
 import org.example.biyeshejibackend.service.OmsOrderItemService;
@@ -42,6 +44,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +81,7 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
     private final OmsOrderItemService omsOrderItemService;
     private final OmsPaymentTransactionService omsPaymentTransactionService;
     private final UmsShopService umsShopService;
+    private final OmsRefundRecordMapper refundRecordMapper;
 
     public OmsOrderMainServiceImpl(OmsCartService omsCartService,
                                    PmsSkuService pmsSkuService,
@@ -87,7 +91,8 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
                                    OmsOrderSubService omsOrderSubService,
                                    OmsOrderItemService omsOrderItemService,
                                    OmsPaymentTransactionService omsPaymentTransactionService,
-                                   UmsShopService umsShopService) {
+                                   UmsShopService umsShopService,
+                                   OmsRefundRecordMapper refundRecordMapper) {
         this.omsCartService = omsCartService;
         this.pmsSkuService = pmsSkuService;
         this.pmsSkuMapper = pmsSkuMapper;
@@ -97,6 +102,7 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
         this.omsOrderItemService = omsOrderItemService;
         this.omsPaymentTransactionService = omsPaymentTransactionService;
         this.umsShopService = umsShopService;
+        this.refundRecordMapper = refundRecordMapper;
     }
 
     // ==================== submit ====================
@@ -389,7 +395,7 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
                 .orderByAsc(OmsOrderItem::getId));
     }
 
-    /** 纯组装：main + subs（嵌套 items + 店铺名） */
+    /** 纯组装：main + subs（嵌套 items + 店铺名 + 最新退款记录） */
     private OrderDetailVO buildDetail(OmsOrderMain main,
                                       List<OmsOrderSub> subs,
                                       List<OmsOrderItem> items) {
@@ -398,6 +404,25 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
         Map<Long, UmsShop> shopMap = shopIds.isEmpty() ? Map.of()
                 : umsShopService.listByIds(shopIds).stream()
                         .collect(Collectors.toMap(UmsShop::getId, s -> s));
+
+        // 每个子单最新一条退款记录（按 id 倒序取首条）；subOrderNos 为空不发空 IN
+        List<String> subOrderNos = subs.stream()
+                .map(OmsOrderSub::getSubOrderNo)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<String, OmsRefundRecord> refundMap = new HashMap<>();
+        if (!subOrderNos.isEmpty()) {
+            List<OmsRefundRecord> refunds = refundRecordMapper.selectList(
+                    new LambdaQueryWrapper<OmsRefundRecord>()
+                            .in(OmsRefundRecord::getSubOrderNo, subOrderNos)
+                            .orderByDesc(OmsRefundRecord::getId));
+            for (OmsRefundRecord r : refunds) {
+                if (r.getSubOrderNo() != null) {
+                    refundMap.putIfAbsent(r.getSubOrderNo(), r);
+                }
+            }
+        }
 
         List<OrderSubVO> subVOs = new ArrayList<>();
         for (OmsOrderSub sub : subs) {
@@ -411,6 +436,7 @@ public class OmsOrderMainServiceImpl extends ServiceImpl<OmsOrderMainMapper, Oms
             vo.setItems(items.stream()
                     .filter(it -> Objects.equals(it.getSubId(), sub.getId()))
                     .toList());
+            vo.setRefundRecord(refundMap.get(sub.getSubOrderNo()));
             subVOs.add(vo);
         }
         OrderDetailVO vo = new OrderDetailVO();

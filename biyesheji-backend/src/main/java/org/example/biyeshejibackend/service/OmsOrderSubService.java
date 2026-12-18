@@ -21,7 +21,15 @@ public interface OmsOrderSubService extends IService<OmsOrderSub> {
 
     /**
      * 买家确认收货：子单 1→2，聚合主单状态。
-     * 校验订单归属当前登录用户、主单未取消、子单已发货。
+     * 校验订单归属当前登录用户、主单未取消、无未结退款、子单已发货。
      */
     void confirm(Long subId);
+
+    /**
+     * 按子单状态聚合主单状态（发货/确认收货/退款申请/审核/裁决/关闭共用）。
+     * <p>
+     * 调用方须在事务内并已锁定主单行；本方法内部对子单使用 {@code FOR UPDATE} 锁定读取，
+     * 保证读到其他事务已提交的最新状态。仅更新处于 1/2/3 的主单，避免覆盖待付款/已取消/已完成。
+     */
+    void refreshMainStatus(Long mainId);
 }

@@ -52,7 +52,7 @@
         <template #header>
           <div class="sub-head">
             <span class="block-title">{{ s.shopName || `店铺#${s.shopId}` }}</span>
-            <el-tag size="small" type="info">{{ subStatusLabel(s.status) }}</el-tag>
+            <el-tag size="small" :type="subStatusTagType(s.status)">{{ subStatusLabel(s.status) }}</el-tag>
             <el-button
               v-if="isMerchant && s.status === 0"
               type="primary"
@@ -74,6 +74,25 @@
           <div class="item-price">¥{{ it.price }} × {{ it.quantity }}</div>
           <div class="item-subtotal">¥{{ it.realAmount }}</div>
         </div>
+        <div v-if="s.refundRecord" class="refund-box">
+          <div class="refund-line">
+            <span>退款单号：{{ s.refundRecord.refundNo }}</span>
+            <el-tag size="small" :type="refundStatusTagType(s.refundRecord.status)">
+              {{ refundStatusLabel(s.refundRecord.status) }}
+            </el-tag>
+            <span>退款金额：<span class="amount">¥{{ s.refundRecord.refundAmount }}</span></span>
+          </div>
+          <div v-if="s.refundRecord.reason" class="refund-line">退款原因：{{ s.refundRecord.reason }}</div>
+          <div v-if="s.refundRecord.merchantReply" class="refund-line">
+            商家回复：{{ s.refundRecord.merchantReply }}
+          </div>
+          <div v-if="s.refundRecord.appealReason" class="refund-line">
+            申诉理由：{{ s.refundRecord.appealReason }}
+          </div>
+          <div v-if="s.refundRecord.adminReply" class="refund-line">
+            管理员裁决：{{ s.refundRecord.adminReply }}
+          </div>
+        </div>
       </el-card>
     </template>
   </div>
@@ -89,9 +108,11 @@ import {
   orderStatusLabel,
   orderStatusTagType,
   subStatusLabel,
+  subStatusTagType,
   type OrderDetail,
   type OrderSub,
 } from '@/api/order'
+import { refundStatusLabel, refundStatusTagType } from '@/api/refund'
 import { getRole } from '@/utils/auth'
 import { handleErr } from '@/utils/error'
 
@@ -291,5 +312,19 @@ onMounted(load)
   text-align: right;
   font-weight: 600;
   color: #f56c6c;
+}
+.refund-box {
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: #fdf6ec;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #606266;
+}
+.refund-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 22px;
 }
 </style>

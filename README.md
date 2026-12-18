@@ -14,7 +14,8 @@ digital-mall/
 │   ├── p1_3_filter_tag.sql         P1-3 结构：options_json、pms_tag、pms_spu_tag
 │   ├── p1_3_seed_demo.sql          P1-3 演示数据（品牌/参数模板/3 个商品/标签，会清空相关表）
 │   ├── p1_4_seed_sku.sql           P1-4 演示 SKU（幂等：清空 SKU + 显式 id 1~6）+ 店铺改名
-│   └── p1_5_seed_address.sql       P1-5 演示收货地址（user/admin/merchant 各 1 条默认地址，幂等）
+│   ├── p1_5_seed_address.sql       P1-5 演示收货地址（user/admin/merchant 各 1 条默认地址，幂等）
+│   └── p1_8_refund.sql             P1-8 退款审核增量 DDL（oms_refund_record 加 4 字段 + 2 索引，每库执行一次）
 ├── 启动全部.bat            一键启动前后端（Windows）
 └── .gitignore              统一忽略规则（前后端共用）
 ```
@@ -72,6 +73,7 @@ npm run dev
 - MySQL 8.0.35，库名 `digital_mall`，端口 3306
 - 重建默认账号数据：`sql/seed_default_accounts.sql`（**会清空 sys_user、sys_user_role，仅用于开发/演示库**）
 - 演示商品数据：`sql/p1_3_seed_demo.sql`、`sql/p1_4_seed_sku.sql`、`sql/p1_5_seed_address.sql`（**会清空相关表，仅用于开发/演示库**）
+- **P1-8 起必须先执行 `sql/p1_8_refund.sql` 再启动新后端包**：`OmsRefundRecord` 实体新增了 `prev_sub_status/merchant_reply/appeal_reason/admin_reply` 4 列，订单详情 `buildDetail` 会查询退款记录（MyBatis-Plus 的 SELECT 会带上这 4 列）；未执行 DDL 就启动会导致**所有订单详情**（买家/商家/管理员）SQL 报 `Unknown column`，不只是退款接口。新库初始化顺序：`digital_mall_schema.sql` → `sql/p1_8_refund.sql`（`digital_mall_schema.sql` 未同步这 4 列，增量脚本每库执行一次）
 - 后端配置见 `biyesheji-backend/src/main/resources/application{-dev,prod,test}.properties`
 
 ## 接口开发规范（重要）
@@ -125,7 +127,11 @@ npm run dev
 | `GET /omsOrderMain/my?current&size` | 我的订单分页（仅主订单，按 id 倒序） |
 | `GET /omsOrderMain/{orderNo}` | 订单详情（主单 + 子单 + 明细；非本人/不存在统一 404） |
 | `POST /omsOrderMain/cancel/{orderNo}` | 取消未支付订单（条件更新 + 回补库存；已支付/已取消 400） |
-| `POST /omsOrderSub/confirm/{subId}` | 买家确认收货（仅订单所属买家，非本人/不存在统一 404；子单 1→2，聚合主单状态；主单已取消 400） |
+| `POST /omsOrderSub/confirm/{subId}` | 买家确认收货（仅订单所属买家，非本人/不存在统一 404；子单存在未结退款(0/2/3) 先返回 400「退款处理中，不能确认收货」；子单 1→2，聚合主单状态；主单已取消 400） |
+| `POST /omsRefundRecord/apply` | 买家对子单申请退款（`{subId, reason}`；本人订单 + 主单已支付且未取消 + 子单 status ∈ {1,2} + 无未结退款(0/2/3) + 平台未裁决(5)；记录 status=0/prev_sub_status=申请前子单状态/退款金额=明细实收之和，子单 1/2→3） |
+| `POST /omsRefundRecord/close/{id}` | 买家关闭退款申请（本人；status ∈ {0,2}→6 已关闭；撤销(0) 回退子单到 prev_sub_status 并聚合主单，接受商家拒绝(2) 子单不动） |
+| `POST /omsRefundRecord/appeal/{id}` | 买家申诉（本人；仅商家拒绝(2) 且子单 ∈ {1,2}；`{appealReason}` 必填；记录 2→3、刷新 prev_sub_status=当前子单状态，子单 1/2→3） |
+| `GET /omsRefundRecord/my?current&size` | 我的退款记录分页（按 id 倒序；含 orderNo/shopName） |
 | `GET /umsAddress/my` | 我的收货地址（默认在前；完整地址 CRUD 留 P5） |
 
 ### 后台（`@RequireRole`）
@@ -140,6 +146,9 @@ npm run dev
 | `GET /omsOrderMain/admin/page?current&size&status` | ADMIN, MERCHANT | 订单管理（含全部状态；MERCHANT 按子单 EXISTS 仅看含本店子单的订单） |
 | `GET /omsOrderMain/admin/{orderNo}` | ADMIN, MERCHANT | 管理端订单详情（ADMIN 全部子单/明细；MERCHANT 只返回本店子单/明细，无本店子单 404） |
 | `POST /omsOrderSub/ship/{subId}` | MERCHANT | 商家发货（只能发本店子单，非本店/不存在统一 404；子单 0→1，聚合主单状态；未支付/已取消/主单状态非 1、2/子单非待发货均 400；主单行 `FOR UPDATE` 锁定 + 子单条件更新） |
+| `GET /omsRefundRecord/admin/page?current&size&status` | ADMIN, MERCHANT | 管理端退款分页（ADMIN 全部；MERCHANT 仅本店子单的退款；`status` 可选过滤；按 id 倒序；含 orderNo/shopName；MERCHANT 无店返回空页） |
+| `POST /omsRefundRecord/audit/{id}` | MERCHANT | 商家退款审核（`{status:1同意 2拒绝, merchantReply?}`；拒绝必填回复；只能审本店子单退款，非本店/无店统一 404；同意→记录1/子单→4/主单 `refund_amount` 累加；拒绝→记录2/子单回退 prev_sub_status） |
+| `POST /omsRefundRecord/platform/{id}` | ADMIN | 平台退款裁决（`{status:4同意 5拒绝, adminReply?}`；拒绝必填回复；仅 status=3 可裁决；同意→记录4/子单→4/主单 `refund_amount` 累加；拒绝→记录5/子单回退 prev_sub_status，**系统终态**） |
 | `GET /umsShopApply/admin/page?current&size&status` | ADMIN | 入驻申请分页（可选 `status` 过滤） |
 | `POST /umsShopApply/audit/{id}` | ADMIN | 入驻审核（`{status:1\|2, remark?}`；通过→事务建店(shop_logo 空)+绑 MERCHANT 角色且不删 USER；驳回原因必填；通过后用户需**重新登录**生效） |
 | `POST /categories`、`DELETE /categories/{id}` | ADMIN, MERCHANT | 分类写 |
@@ -167,8 +176,9 @@ npm run dev
   - **`/checkout`、`/orders`、`/orders/:orderNo` 同样在 `beforeEnter` 里带 `redirect: to.fullPath`**；下单为整车结算（Checkout.vue），支付/取消用 `ElMessageBox.confirm` 弹窗，订单详情为独立页面 `OrderDetail.vue`
   - **`/shop-apply`（入驻申请）放在前台**：`/admin` 父守卫会把 USER 踢回前台，申请入驻的恰恰是 USER；Home/SpuDetail 顶栏对非后台用户显示「申请入驻」。`/admin/shop-audit`、`/admin/spu-audit` 子路由带 `meta.roles: ['ADMIN']`，`/admin` 父守卫校验后非 ADMIN 跳回 `/admin/dashboard`
   - **商家入驻/审核演示流程**：注册新账号 → `/shop-apply` 提交申请 → 管理员 `/admin/shop-audit` 通过（自动建店 + 绑 MERCHANT）→ **重新登录**拿新 role → 商家 `/admin/spu-publish` 发布商品（或 `POST /pmsSpu/publish`，shopId 自动取自己店铺）→ 管理员 `/admin/spu-audit` 审核通过即上架；`user(3)` 保留做买家演示
-  - **管理端页面**（`/admin` 子路由均带 `meta.roles` 校验）：`/admin/my-orders` + `/admin/spu-publish`（仅 MERCHANT；后者为发布商品表单：分类/品牌下拉、SKU 动态行、参数面板、图片上传、特点标签）、`/admin/all-orders` + `/admin/oper-log`（仅 ADMIN）、`/admin/orders/:orderNo`（ADMIN/MERCHANT 共用详情，数据来自 `GET /omsOrderMain/admin/{orderNo}`；商家详情只显示本店子单并额外显示「本店子单合计」，且对 `sub.status=0` 的子单显示「发货」按钮；ADMIN 无发货按钮）
-  - **订单履约（P1-7）**：子单状态 0待发货→1已发货→2已收货（3退款中）；主单状态由后端按子单聚合（全部收货=4、全部发货=3、部分发货=2、否则 1；只更新 1/2/3 状态的主单）。商家在 `/admin/orders/:orderNo` 对 `status=0` 子单点「发货」，买家在 `/orders/:orderNo` 对 `status=1` 子单点「确认收货」；`/orders` 列表对主单 `status=2/3` 显示「去确认收货」并跳详情。发货/确认收货均先 `FOR UPDATE` 锁主单行再条件更新子单并聚合主单，失败信息见接口表
+  - **管理端页面**（`/admin` 子路由均带 `meta.roles` 校验）：`/admin/my-orders` + `/admin/spu-publish`（仅 MERCHANT；后者为发布商品表单：分类/品牌下拉、SKU 动态行、参数面板、图片上传、特点标签）、`/admin/all-orders` + `/admin/oper-log`（仅 ADMIN）、`/admin/refund-audit`（MERCHANT/ADMIN；商家可审核本店退款，管理员只读）、`/admin/refund-platform`（仅 ADMIN；待平台介入列表 + 同意/拒绝裁决）、`/admin/orders/:orderNo`（ADMIN/MERCHANT 共用详情，数据来自 `GET /omsOrderMain/admin/{orderNo}`；商家详情只显示本店子单并额外显示「本店子单合计」，且对 `sub.status=0` 的子单显示「发货」按钮；ADMIN 无发货按钮；子单下展示最新退款记录）
+  - **订单履约（P1-7）**：子单状态 0待发货→1已发货→2已收货（3退款中、4已退款）；主单状态由后端按子单聚合（全部**已收货**=4、全部发货（含退款中/已退款）=3、部分发货=2、否则 1；只更新 1/2/3 状态的主单）。商家在 `/admin/orders/:orderNo` 对 `status=0` 子单点「发货」，买家在 `/orders/:orderNo` 对 `status=1` 且无未结退款的子单点「确认收货」；`/orders` 列表对主单 `status=2/3` 显示「去确认收货」并跳详情。发货/确认收货均先 `FOR UPDATE` 锁主单行再条件更新子单并聚合主单，失败信息见接口表
+  - **退款审核（P1-8，拼多多式多方协商）**：`oms_refund_record.status` 7 状态：0待商家审核 →（商家同意）1商家同意退款（终态）/（商家拒绝）2商家已拒绝；2 可由买家关闭→6已关闭（终态）或申诉→3待平台介入；3 →（平台同意）4平台同意退款（终态）/（平台拒绝）5平台已拒绝（系统终态，后续申诉走人工客服，不在系统范围）。子单状态：申请/申诉→3退款中；同意→4已退款；拒绝/撤销→回退 `prev_sub_status`。未结退款 = `status ∈ {0,2,3}`，阻塞同子单再次申请，且子单有未结退款时「确认收货」返回 400「退款处理中，不能确认收货」；平台已拒绝(5) 后同子单再次申请返回 400「平台已裁决，如需申诉请联系客服」。同意退款（1/4）时主单 `refund_amount` 累加（不回补库存、不写支付流水、不改主单状态；含退款子单的主单不会自动变已完成 4）。所有子单状态变更（apply/close 撤销/appeal/audit/platform）统一调用 `OmsOrderSubService.refreshMainStatus`（锁主单后再 `FOR UPDATE` 读子单）。前端：买家 `/orders/:orderNo` 子单下显示退款状态/商家回复/申诉/管理员裁决与按钮矩阵（申请退款/撤销申请/接受商家拒绝/申请平台介入，平台拒绝显示客服提示），`/orders/refunds` 我的退款页（`Orders.vue` 顶栏入口）；商家/管理员 `/admin/refund-audit`（ADMIN 只读，审核按钮仅 MERCHANT）、管理员 `/admin/refund-platform`（仅 status=3 待平台介入）
 - **登录成功后**：读 `route.query.redirect`，做三重校验（`startsWith('/')` && `!startsWith('//')` && `router.resolve(target).path !== '/login'`）后 `router.replace(redirect)`；无合法 redirect 时按角色 `router.replace` 到 `/admin` 或 `/`
 - **`router.replace` 而非 `push`**：登录页不进浏览器历史，后退不回登录页
 - 已知小瑕疵：`?redirect=/nope`（不存在的路径）通过校验后会被 catch-all 再导回 `/login`；`/spu/:id` 等的 `route.fullPath` 回跳正常
@@ -187,4 +197,5 @@ npm run dev
 - **商家入驻审核页申请人信息**：`/umsShopApply/admin/page` 目前返回申请实体（含 userId），如需显示 username/nickname 需再批量查 sys_user
 - **订单 `sales` 统计**：下单/支付后可累加 `pms_spu.sales`（可选优化，未做）
 - **商家子订单列表**：`GET /omsOrderSub/shop/page`（MERCHANT 仅本店子单分页，P1-7b 延后；当前商家订单列表复用 `GET /omsOrderMain/admin/page` 主单列表）
-- **退款审核（#5b）**：`oms_refund_record` 申请/审核 + 回补库存/退款流水 + OrderDetail 退款入口，依赖订单退款流程，后置
+- **平台拒绝后的二次申诉**：按 P1-8 口径 `status=5` 为系统终态，后续申诉走人工客服（系统外），不在系统范围，不建客服工单表/客服接口
+- **退款库存回补与支付流水**：P1-8 仅状态流转 + 主单 `refund_amount` 累加，不回补库存、不写 `oms_payment_transaction`（实物退货入库/支付网关退款不在范围）

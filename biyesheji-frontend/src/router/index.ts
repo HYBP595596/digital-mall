@@ -38,6 +38,8 @@ const router = createRouter({
         { path: 'spu-publish', name: 'SpuPublish', component: () => import('@/views/admin/SpuPublish.vue'), meta: { roles: ['MERCHANT'] } },
         { path: 'all-orders', name: 'AllOrders', component: () => import('@/views/admin/AllOrders.vue'), meta: { roles: ['ADMIN'] } },
         { path: 'orders/:orderNo', name: 'AdminOrderDetail', component: () => import('@/views/admin/OrderDetail.vue'), meta: { roles: ['ADMIN', 'MERCHANT'] } },
+        { path: 'refund-audit', name: 'RefundAudit', component: () => import('@/views/admin/RefundAudit.vue'), meta: { roles: ['MERCHANT', 'ADMIN'] } },
+        { path: 'refund-platform', name: 'RefundPlatform', component: () => import('@/views/admin/RefundPlatform.vue'), meta: { roles: ['ADMIN'] } },
         { path: 'oper-log', name: 'OperLog', component: () => import('@/views/admin/OperLog.vue'), meta: { roles: ['ADMIN'] } },
       ],
     },
@@ -75,6 +77,15 @@ const router = createRouter({
       path: '/orders',
       name: 'Orders',
       component: () => import('@/views/portal/Orders.vue'),
+      beforeEnter: (to, _from, next) => {
+        if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
+        else next()
+      },
+    },
+    {
+      path: '/orders/refunds',
+      name: 'MyRefunds',
+      component: () => import('@/views/portal/MyRefunds.vue'),
       beforeEnter: (to, _from, next) => {
         if (!isLoggedIn()) next({ path: '/login', query: { redirect: to.fullPath } })
         else next()

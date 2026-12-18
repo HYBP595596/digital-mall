@@ -5,6 +5,7 @@
       <div class="brand">数码商城 · 我的订单</div>
       <span class="spacer" />
       <el-button link @click="router.push('/cart')">购物车</el-button>
+      <el-button link @click="router.push('/orders/refunds')">我的退款</el-button>
       <span class="user">{{ userInfo.nickname || userInfo.username || '游客' }}</span>
     </header>
 
