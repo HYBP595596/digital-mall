@@ -35,6 +35,7 @@ const router = createRouter({
         { path: 'shop-audit', name: 'ShopAudit', component: () => import('@/views/admin/ShopAudit.vue'), meta: { roles: ['ADMIN'] } },
         { path: 'spu-audit', name: 'SpuAudit', component: () => import('@/views/admin/SpuAudit.vue'), meta: { roles: ['ADMIN'] } },
         { path: 'my-orders', name: 'MyOrders', component: () => import('@/views/admin/MyOrders.vue'), meta: { roles: ['MERCHANT'] } },
+        { path: 'spu-publish', name: 'SpuPublish', component: () => import('@/views/admin/SpuPublish.vue'), meta: { roles: ['MERCHANT'] } },
         { path: 'all-orders', name: 'AllOrders', component: () => import('@/views/admin/AllOrders.vue'), meta: { roles: ['ADMIN'] } },
         { path: 'orders/:orderNo', name: 'AdminOrderDetail', component: () => import('@/views/admin/OrderDetail.vue'), meta: { roles: ['ADMIN', 'MERCHANT'] } },
         { path: 'oper-log', name: 'OperLog', component: () => import('@/views/admin/OperLog.vue'), meta: { roles: ['ADMIN'] } },

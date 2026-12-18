@@ -87,7 +87,7 @@ npm run dev
    - HTTP **403 且 token 无 role claim**（旧 token）→ 清会话 + `window.location.href = '/login'`
    - 其余 403 → 抛 `ApiError(403, 后端 msg)`，由页面提示
 8. **操作日志**：写接口（新增 / 修改 / 删除 / 审核 / 支付等 Controller 方法）标 `@Log(title = "...", businessType = ...)`（`common.annotation.Log`，0其它 1新增 2修改 3删除 4审核 7支付），读接口不标；由 `OperLogInterceptor`（注册在 `LoginInterceptor` 之后，无 AOP 依赖）在请求 `afterCompletion` 写 `sys_oper_log`——401/403 不记；异常经 `GlobalExceptionHandler` 处理时打失败标记，标题追加 `[失败]`；不记录请求参数（避免敏感信息落日志）；写日志失败吞异常不影响业务
-9. **文件上传**：`POST /file/upload`（`ADMIN` / `MERCHANT`，multipart 字段 `file`）——类型仅 jpg/jpeg/png/webp（扩展名 + Content-Type 去参数 + 文件头魔数三重校验），大小上限 5MB（`spring.servlet.multipart.*`）；文件存 `${FILE_UPLOAD_DIR:./uploads}`、服务端生成 UUID 文件名、返回 `{url: "/uploads/<uuid>.<ext>", filename}`；`/uploads/**` 已加入 `WebMvcConfig.EXCLUDE_PATHS`（浏览器 `<img>` 不带 token，不能 401）；`uploads/` 已在 `.gitignore`；前端上传须直接用 `fetch` 发 `FormData`（不可用 `http.post`，它会固定 `Content-Type: application/json` 并 JSON.stringify）
+9. **文件上传**：`POST /file/upload`（`ADMIN` / `MERCHANT`，multipart 字段 `file`）——类型仅 jpg/jpeg/png/webp（扩展名 + Content-Type 去参数 + 文件头魔数三重校验），大小上限 5MB（`spring.servlet.multipart.*`）；文件存 `${FILE_UPLOAD_DIR:./uploads}`、服务端生成 UUID 文件名、返回 `{url: "/uploads/<uuid>.<ext>", filename}`；`/uploads/**` 已加入 `WebMvcConfig.EXCLUDE_PATHS`（浏览器 `<img>` 不带 token，不能 401）；`uploads/` 已在 `.gitignore`；前端上传统一用 `api/http.ts` 的 `uploadFile(file)`（内部用 `fetch` + `FormData`，不可用 `http.post`，它会固定 `Content-Type: application/json` 并 JSON.stringify）
 
 ## 接口权限一览
 
@@ -141,10 +141,10 @@ npm run dev
 | `GET /umsShopApply/admin/page?current&size&status` | ADMIN | 入驻申请分页（可选 `status` 过滤） |
 | `POST /umsShopApply/audit/{id}` | ADMIN | 入驻审核（`{status:1\|2, remark?}`；通过→事务建店(shop_logo 空)+绑 MERCHANT 角色且不删 USER；驳回原因必填；通过后用户需**重新登录**生效） |
 | `POST /categories`、`DELETE /categories/{id}` | ADMIN, MERCHANT | 分类写 |
-| `POST /pmsSpu` | ADMIN, MERCHANT | 新增商品（商家：shopId 自动取自己店铺，强制 audit=0/status=0/sales=0；ADMIN 需显式 shopId） |
+| `POST /pmsSpu` | ADMIN, MERCHANT | 新增商品（仅 SPU 单表，不含 SKU/参数；商家：shopId 自动取自己店铺，强制 audit=0/status=0/sales=0；ADMIN 需显式 shopId） |
 | `PUT /pmsSpu/{id}` | ADMIN, MERCHANT | 更新商品（商家只能改自己店，编辑后重新待审；不改销量/删除标记/店铺） |
 | `DELETE /pmsSpu/{id}` | ADMIN, MERCHANT | 删除商品（商家只能删自己店，不通过 404） |
-| `POST /pmsSpu/publish` | ADMIN, MERCHANT | 发布（商家 shopId 自动取自己店铺，无店 400；强制待审、下架、销量归零） |
+| `POST /pmsSpu/publish` | ADMIN, MERCHANT | 发布**完整商品**（body 为 `SpuPublishDTO`：name/categoryId/subtitle/... + `skuList` + `paramValues` + `featureTags`；商家 shopId 自动取自己店铺，无店 400，ADMIN 需显式 shopId；统一强制待审/下架/销量归零；min/max 价格由 SKU 派生；事务内建 SPU+SKU+参数值+标签 `syncSpuTags`） |
 
 ### 完全免登录（`WebMvcConfig.EXCLUDE_PATHS`，不区分方法）
 
@@ -164,26 +164,22 @@ npm run dev
   - **直接访问 `/cart` 被守卫拦截** → `/cart` 的 `beforeEnter` 带 `redirect: to.fullPath`
   - **`/checkout`、`/orders`、`/orders/:orderNo` 同样在 `beforeEnter` 里带 `redirect: to.fullPath`**；下单为整车结算（Checkout.vue），支付/取消用 `ElMessageBox.confirm` 弹窗，订单详情为独立页面 `OrderDetail.vue`
   - **`/shop-apply`（入驻申请）放在前台**：`/admin` 父守卫会把 USER 踢回前台，申请入驻的恰恰是 USER；Home/SpuDetail 顶栏对非后台用户显示「申请入驻」。`/admin/shop-audit`、`/admin/spu-audit` 子路由带 `meta.roles: ['ADMIN']`，`/admin` 父守卫校验后非 ADMIN 跳回 `/admin/dashboard`
-  - **商家入驻/审核演示流程**：注册新账号 → `/shop-apply` 提交申请 → 管理员 `/admin/shop-audit` 通过（自动建店 + 绑 MERCHANT）→ **重新登录**拿新 role → 发布商品（`POST /pmsSpu` 或 `/pmsSpu/publish`，shopId 自动取自己店铺）→ 管理员 `/admin/spu-audit` 审核通过即上架；`user(3)` 保留做买家演示
-  - **管理端页面**（`/admin` 子路由均带 `meta.roles` 校验）：`/admin/my-orders`（仅 MERCHANT，只看本店订单）、`/admin/all-orders` + `/admin/oper-log`（仅 ADMIN）、`/admin/orders/:orderNo`（ADMIN/MERCHANT 共用只读详情，数据来自 `GET /omsOrderMain/admin/{orderNo}`；商家详情只显示本店子单并额外显示「本店子单合计」）
+  - **商家入驻/审核演示流程**：注册新账号 → `/shop-apply` 提交申请 → 管理员 `/admin/shop-audit` 通过（自动建店 + 绑 MERCHANT）→ **重新登录**拿新 role → 商家 `/admin/spu-publish` 发布商品（或 `POST /pmsSpu/publish`，shopId 自动取自己店铺）→ 管理员 `/admin/spu-audit` 审核通过即上架；`user(3)` 保留做买家演示
+  - **管理端页面**（`/admin` 子路由均带 `meta.roles` 校验）：`/admin/my-orders` + `/admin/spu-publish`（仅 MERCHANT；后者为发布商品表单：分类/品牌下拉、SKU 动态行、参数面板、图片上传、特点标签）、`/admin/all-orders` + `/admin/oper-log`（仅 ADMIN）、`/admin/orders/:orderNo`（ADMIN/MERCHANT 共用只读详情，数据来自 `GET /omsOrderMain/admin/{orderNo}`；商家详情只显示本店子单并额外显示「本店子单合计」）
 - **登录成功后**：读 `route.query.redirect`，做三重校验（`startsWith('/')` && `!startsWith('//')` && `router.resolve(target).path !== '/login'`）后 `router.replace(redirect)`；无合法 redirect 时按角色 `router.replace` 到 `/admin` 或 `/`
 - **`router.replace` 而非 `push`**：登录页不进浏览器历史，后退不回登录页
 - 已知小瑕疵：`?redirect=/nope`（不存在的路径）通过校验后会被 catch-all 再导回 `/login`；`/spu/:id` 等的 `route.fullPath` 回跳正常
 
 ## 待办（P2）
 
-- **标签同步未接入写接口**：`PmsTagService.syncSpuTags(spuId, paramValues, featureTags)` 已实现，
-  但还没有在商品发布/编辑保存时调用（等商品发布流程接入后再挂）；当前演示数据由 `p1_3_seed_demo.sql` 写入。
-  接入时注意：`POST/PUT /pmsSpu` 现有请求体是 `PmsSpu` 实体，需新增 DTO 携带 `paramValues` + `featureTags`；
-  `syncSpuTags` 会先删光旧关联再重建，PUT 未传 `paramValues` 时不能调用（否则清空标签）。
 - **官方选项判断**：`PmsSpuParamValueServiceImpl` / `PmsTagServiceImpl` 里用 `optionsJson.contains("\"" + val + "\"")`
   判断是否官方值，值互为包含关系时可能误判，P2 改为 JSON 解析后精确比较。
+- **编辑商品时的 SKU/参数/标签更新**：`PUT /pmsSpu/{id}` 仍只更新 SPU 单表（可改主信息，但不改 SKU/参数/标签）；`POST /pmsSpu/publish` 的 `SpuPublishDTO` 事务发布已接入 `syncSpuTags`。若要编辑 SKU/参数，需要另做 SpuSaveDTO + 同步接口（PUT 未传 paramValues 时不能调 `syncSpuTags`，否则会清空旧标签）。
 
 ## 待办（P5 / 后续）
 
 - **地址完整 CRUD**：当前只有 `GET /umsAddress/my` + seed 3 条地址；新增/编辑/删除/设默认留 P5
 - **支付失败流水**：当前仅 SIMULATED 成功路径（`pay_status=1`）；失败流水需 `REQUIRES_NEW` 落库（避免随业务异常回滚）再补
-- **商家发布商品页**：`POST /pmsSpu`、`/pmsSpu/publish` 接口已就绪（shopId 自动取），前端 SPU 表单 + SKU + 参数值 + 图片页面待补（发布商品页工作量较大）
 - **商家查看自己待审商品详情**：公开 `GET /pmsSpu/{id}` 只返回已审核上架商品，商家待审商品在详情页 404；需另开 `GET /pmsSpu/admin/{id}`（ADMIN/MERCHANT + 归属校验）
 - **商家入驻审核页申请人信息**：`/umsShopApply/admin/page` 目前返回申请实体（含 userId），如需显示 username/nickname 需再批量查 sys_user
 - **订单 `sales` 统计**：下单/支付后可累加 `pms_spu.sales`（可选优化，未做）

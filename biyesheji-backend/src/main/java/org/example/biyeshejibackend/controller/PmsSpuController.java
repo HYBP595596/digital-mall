@@ -11,6 +11,7 @@ import org.example.biyeshejibackend.common.annotation.Log;
 import org.example.biyeshejibackend.dto.SearchRequest;
 import org.example.biyeshejibackend.dto.SpuAuditDTO;
 import org.example.biyeshejibackend.dto.SpuFilterRequest;
+import org.example.biyeshejibackend.dto.SpuPublishDTO;
 import org.example.biyeshejibackend.entity.PmsSpu;
 import org.example.biyeshejibackend.entity.UmsShop;
 import org.example.biyeshejibackend.service.PmsSpuService;
@@ -221,32 +222,18 @@ public class PmsSpuController {
     }
 
     /**
-     * 发布商品（商家端 / 管理员）：强制待审、下架、销量归零。
+     * 发布商品（商家端 / 管理员）：一次提交 SPU + SKU + 参数值 + 特点标签（事务内）。
      * <p>
      * 商家：shopId 自动取当前用户的 ums_shop（忽略请求体），未入驻返回 400；
-     * 管理员：必须显式传 shopId。
+     * 管理员：必须显式传 shopId。全部强制待审、下架、销量归零；价格区间由 SKU 价格派生。
+     * 说明：完整商品发布走本接口；POST /pmsSpu（create）仍只收 PmsSpu 单表。
      */
     @RequireRole({"ADMIN", "MERCHANT"})
     @PostMapping("/publish")
     @Log(title = "发布商品", businessType = 1)
-    public Result<PmsSpu> publish(@RequestBody PmsSpu spu) {
-        if (!"ADMIN".equals(UserContext.getRole())) {
-            UmsShop shop = currentShop();
-            if (shop == null) {
-                throw new BizException(400, "请先完成商家入驻");
-            }
-            spu.setShopId(shop.getId());
-        } else if (spu.getShopId() == null) {
-            throw new BizException(400, "请指定店铺 shopId");
-        }
-        spu.setId(null);
-        spu.setDeleted(null);
-        spu.setAuditStatus((byte) 0);
-        spu.setStatus((byte) 0);
-        spu.setSales(0);
-        spu.setAuditReason(null);
-        pmsSpuService.save(spu);
-        return Result.success(spu);
+    public Result<PmsSpu> publish(@Valid @RequestBody SpuPublishDTO dto) {
+        return Result.success(pmsSpuService.publish(
+                UserContext.getUserId(), UserContext.getRole(), dto));
     }
 
     /**

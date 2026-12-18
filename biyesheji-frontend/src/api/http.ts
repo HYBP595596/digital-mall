@@ -119,6 +119,48 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body.data
 }
 
+/** 文件上传结果（/file/upload 返回） */
+export interface UploadResult {
+  url: string
+  filename: string
+}
+
+/**
+ * 上传图片（FormData）。
+ * 不能走 request()/http.post —— 那里固定 Content-Type: application/json 并 JSON.stringify；
+ * FormData 必须让浏览器自动带 multipart boundary，所以这里直接用 fetch。
+ */
+export async function uploadFile(file: File): Promise<UploadResult> {
+  const fd = new FormData()
+  fd.append('file', file)
+  const headers: Record<string, string> = {}
+  const token = getToken()
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  const response = await fetch(`${BASE_URL}/file/upload`, {
+    method: 'POST',
+    headers,
+    body: fd,
+  })
+  if (response.status === 401) {
+    clearToken()
+    throw new ApiError('登录已过期，请重新登录', 401)
+  }
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as ApiResult<unknown> | null
+    throw new ApiError(
+      errBody?.msg || `上传失败：HTTP ${response.status}`,
+      errBody?.code ?? response.status,
+    )
+  }
+  const body = (await response.json()) as ApiResult<UploadResult>
+  if (body.code !== 200) {
+    throw new ApiError(body.msg || '上传失败', body.code)
+  }
+  return body.data
+}
+
 export const http = {
   get<T>(path: string): Promise<T> {
     return request<T>(path)

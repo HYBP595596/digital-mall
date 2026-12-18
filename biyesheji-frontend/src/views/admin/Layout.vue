@@ -28,6 +28,11 @@
           <span>我的订单</span>
         </el-menu-item>
 
+        <el-menu-item v-if="role === 'MERCHANT'" index="/admin/spu-publish">
+          <el-icon><Plus /></el-icon>
+          <span>发布商品</span>
+        </el-menu-item>
+
         <!-- 管理员专属 -->
         <el-menu-item v-if="role === 'ADMIN'" index="/admin/shop-audit">
           <el-icon><Check /></el-icon>
@@ -76,7 +81,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Check, DataLine, Document, List, Menu, ShoppingCart } from '@element-plus/icons-vue'
+import { Check, DataLine, Document, List, Menu, Plus, ShoppingCart } from '@element-plus/icons-vue'
 import { userApi, type UserInfo } from '@/api/user'
 import { clearSession, getRole, getUserInfo, roleLabel, type UserRole } from '@/utils/auth'
 

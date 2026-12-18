@@ -39,6 +39,39 @@ export interface SpuParamValue {
   isCustom: boolean
 }
 
+/** 发布商品 - SKU 输入 */
+export interface SkuInput {
+  skuCode?: string
+  skuName: string
+  /** 规格 JSON 字符串，如 {"颜色":"黑色","内存":"12+256G"} */
+  specJson: string
+  image?: string
+  price: number
+  stock: number
+}
+
+/** 发布商品 - 参数值输入 */
+export interface ParamValueInput {
+  paramItemId: number
+  paramValue: string
+}
+
+/** 发布商品请求体，对应后端 SpuPublishDTO */
+export interface SpuPublishPayload {
+  name: string
+  subtitle?: string
+  categoryId: number
+  brandId?: number
+  mainImage?: string
+  images?: string
+  description?: string
+  /** 仅 ADMIN 使用；商家忽略（自动取自己店铺） */
+  shopId?: number
+  skuList: SkuInput[]
+  paramValues?: ParamValueInput[]
+  featureTags?: string[]
+}
+
 /** 商品 SKU，对应后端实体 PmsSku */
 export interface Sku {
   id: number
@@ -122,6 +155,11 @@ export const spuApi = {
   /** 商品搜索（需登录；关键词可空格分词，匹配名称/副标题/分类名/参数值/标签） */
   search(req: SearchRequest): Promise<PageResult<Spu>> {
     return http.post<PageResult<Spu>>('/pmsSpu/search', req)
+  },
+
+  /** 发布商品（商家/管理员；一次提交 SPU+SKU+参数值+标签；强制待审、下架、销量归零） */
+  publish(payload: SpuPublishPayload): Promise<Spu> {
+    return http.post<Spu>('/pmsSpu/publish', payload)
   },
 }
 
