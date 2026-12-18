@@ -32,6 +32,14 @@
                 去支付
               </el-button>
               <el-button v-if="o.status === 0" size="small" @click="onCancel(o)">取消订单</el-button>
+              <el-button
+                v-if="o.status >= 2 && o.status < 4"
+                type="primary"
+                size="small"
+                @click="router.push(`/orders/${o.orderNo}`)"
+              >
+                去确认收货
+              </el-button>
               <el-button size="small" @click="router.push(`/orders/${o.orderNo}`)">查看详情</el-button>
             </div>
           </div>

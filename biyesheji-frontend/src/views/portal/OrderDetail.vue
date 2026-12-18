@@ -51,6 +51,15 @@
             <div class="sub-head">
               <span class="block-title">{{ s.shopName || `店铺#${s.shopId}` }}</span>
               <el-tag size="small" type="info">{{ subStatusLabel(s.status) }}</el-tag>
+              <el-button
+                v-if="s.status === 1"
+                type="primary"
+                size="small"
+                :loading="confirmingId === s.subId"
+                @click="onConfirm(s)"
+              >
+                确认收货
+              </el-button>
               <span class="sub-no">子单号：{{ s.subOrderNo }}</span>
             </div>
           </template>
@@ -87,7 +96,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError } from '@/api/http'
-import { orderApi, orderStatusLabel, orderStatusTagType, type OrderDetail } from '@/api/order'
+import {
+  orderApi,
+  orderStatusLabel,
+  orderStatusTagType,
+  subStatusLabel,
+  type OrderDetail,
+  type OrderSub,
+} from '@/api/order'
 import { handleErr } from '@/utils/error'
 import { getUserInfo, type CurrentUser } from '@/utils/auth'
 
@@ -98,6 +114,7 @@ const goLogin = () => router.push({ path: '/login', query: { redirect: route.ful
 
 const loading = ref(false)
 const paying = ref(false)
+const confirmingId = ref<number | null>(null)
 const notFound = ref(false)
 const detail = ref<OrderDetail | null>(null)
 
@@ -121,14 +138,6 @@ const address = computed<AddressSnapshot | null>(() => {
     return null
   }
 })
-
-const subStatusLabel = (status?: number): string => {
-  if (status === 0) return '待发货'
-  if (status === 1) return '已发货'
-  if (status === 2) return '已收货'
-  if (status === 3) return '退款中'
-  return '未知'
-}
 
 const load = async () => {
   const no = orderNo.value
@@ -171,6 +180,26 @@ const onPay = async () => {
     await load()
   } finally {
     paying.value = false
+  }
+}
+
+const onConfirm = async (sub: OrderSub) => {
+  const shop = sub.shopName || `店铺#${sub.shopId}`
+  try {
+    await ElMessageBox.confirm(`确认已收到「${shop}」的商品？`, '确认收货', { type: 'warning' })
+  } catch {
+    return
+  }
+  confirmingId.value = sub.subId
+  try {
+    await orderApi.confirm(sub.subId)
+    ElMessage.success('已确认收货')
+    await load()
+  } catch (e) {
+    if (handleErr(e, goLogin)) return
+    await load()
+  } finally {
+    confirmingId.value = null
   }
 }
 

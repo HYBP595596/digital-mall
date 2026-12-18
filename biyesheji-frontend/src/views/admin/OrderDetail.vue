@@ -53,6 +53,15 @@
           <div class="sub-head">
             <span class="block-title">{{ s.shopName || `店铺#${s.shopId}` }}</span>
             <el-tag size="small" type="info">{{ subStatusLabel(s.status) }}</el-tag>
+            <el-button
+              v-if="isMerchant && s.status === 0"
+              type="primary"
+              size="small"
+              :loading="shippingId === s.subId"
+              @click="onShip(s)"
+            >
+              发货
+            </el-button>
             <span class="sub-no">子单号：{{ s.subOrderNo }}</span>
           </div>
         </template>
@@ -73,15 +82,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { ApiError } from '@/api/http'
 import {
   orderApi,
   orderStatusLabel,
   orderStatusTagType,
+  subStatusLabel,
   type OrderDetail,
+  type OrderSub,
 } from '@/api/order'
 import { getRole } from '@/utils/auth'
+import { handleErr } from '@/utils/error'
 
 const route = useRoute()
 const router = useRouter()
@@ -91,6 +103,7 @@ const isMerchant = computed(() => role === 'MERCHANT')
 const backPath = computed(() => (isMerchant.value ? '/admin/my-orders' : '/admin/all-orders'))
 
 const loading = ref(false)
+const shippingId = ref<number | null>(null)
 const notFound = ref(false)
 const detail = ref<OrderDetail | null>(null)
 
@@ -124,13 +137,7 @@ const ownSubTotal = computed(() => {
     .toFixed(2)
 })
 
-const subStatusLabel = (status?: number): string => {
-  if (status === 0) return '待发货'
-  if (status === 1) return '已发货'
-  if (status === 2) return '已收货'
-  if (status === 3) return '退款中'
-  return '未知'
-}
+const goLogin = () => router.push({ path: '/login', query: { redirect: route.fullPath } })
 
 const load = async () => {
   const no = orderNo.value
@@ -152,6 +159,26 @@ const load = async () => {
     ElMessage.warning(e instanceof Error ? e.message : '订单不存在')
   } finally {
     loading.value = false
+  }
+}
+
+const onShip = async (sub: OrderSub) => {
+  const shop = sub.shopName || `店铺#${sub.shopId}`
+  try {
+    await ElMessageBox.confirm(`确认对「${shop}」的子单发货？`, '商家发货', { type: 'warning' })
+  } catch {
+    return
+  }
+  shippingId.value = sub.subId
+  try {
+    await orderApi.ship(sub.subId)
+    ElMessage.success('发货成功')
+    await load()
+  } catch (e) {
+    if (handleErr(e, goLogin)) return
+    await load()
+  } finally {
+    shippingId.value = null
   }
 }
 

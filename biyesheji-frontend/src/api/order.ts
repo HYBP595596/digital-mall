@@ -105,6 +105,22 @@ export function orderStatusLabel(status?: number): string {
   }
 }
 
+/** 子订单状态中文名（0待发货 1已发货 2已收货 3退款中） */
+export function subStatusLabel(status?: number): string {
+  switch (status) {
+    case 0:
+      return '待发货'
+    case 1:
+      return '已发货'
+    case 2:
+      return '已收货'
+    case 3:
+      return '退款中'
+    default:
+      return '未知'
+  }
+}
+
 /** 主订单状态对应的 el-tag 类型 */
 export function orderStatusTagType(status?: number): 'warning' | 'success' | 'info' | 'danger' {
   if (status === 0) return 'warning'
@@ -160,5 +176,15 @@ export const orderApi = {
   /** 管理端订单详情（ADMIN 全部子单；MERCHANT 只返回本店子单/明细，无本店子单 404） */
   adminDetail(orderNo: string): Promise<OrderDetail> {
     return http.get<OrderDetail>(`/omsOrderMain/admin/${orderNo}`)
+  },
+
+  /** 商家发货（仅 MERCHANT，只能发本店子单；子单 0→1，后端聚合主单状态） */
+  ship(subId: number): Promise<void> {
+    return http.post<void>(`/omsOrderSub/ship/${subId}`)
+  },
+
+  /** 买家确认收货（仅订单所属买家；子单 1→2，后端聚合主单状态） */
+  confirm(subId: number): Promise<void> {
+    return http.post<void>(`/omsOrderSub/confirm/${subId}`)
   },
 }

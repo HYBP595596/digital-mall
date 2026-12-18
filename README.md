@@ -125,6 +125,7 @@ npm run dev
 | `GET /omsOrderMain/my?current&size` | 我的订单分页（仅主订单，按 id 倒序） |
 | `GET /omsOrderMain/{orderNo}` | 订单详情（主单 + 子单 + 明细；非本人/不存在统一 404） |
 | `POST /omsOrderMain/cancel/{orderNo}` | 取消未支付订单（条件更新 + 回补库存；已支付/已取消 400） |
+| `POST /omsOrderSub/confirm/{subId}` | 买家确认收货（仅订单所属买家，非本人/不存在统一 404；子单 1→2，聚合主单状态；主单已取消 400） |
 | `GET /umsAddress/my` | 我的收货地址（默认在前；完整地址 CRUD 留 P5） |
 
 ### 后台（`@RequireRole`）
@@ -138,6 +139,7 @@ npm run dev
 | `POST /pmsSpu/audit/{id}` | ADMIN | 商品审核（`{auditStatus:1\|2, auditReason?}`；通过即上架 status=1，驳回 status=0 且原因必填；只审待审商品） |
 | `GET /omsOrderMain/admin/page?current&size&status` | ADMIN, MERCHANT | 订单管理（含全部状态；MERCHANT 按子单 EXISTS 仅看含本店子单的订单） |
 | `GET /omsOrderMain/admin/{orderNo}` | ADMIN, MERCHANT | 管理端订单详情（ADMIN 全部子单/明细；MERCHANT 只返回本店子单/明细，无本店子单 404） |
+| `POST /omsOrderSub/ship/{subId}` | MERCHANT | 商家发货（只能发本店子单，非本店/不存在统一 404；子单 0→1，聚合主单状态；未支付/已取消/主单状态非 1、2/子单非待发货均 400；主单行 `FOR UPDATE` 锁定 + 子单条件更新） |
 | `GET /umsShopApply/admin/page?current&size&status` | ADMIN | 入驻申请分页（可选 `status` 过滤） |
 | `POST /umsShopApply/audit/{id}` | ADMIN | 入驻审核（`{status:1\|2, remark?}`；通过→事务建店(shop_logo 空)+绑 MERCHANT 角色且不删 USER；驳回原因必填；通过后用户需**重新登录**生效） |
 | `POST /categories`、`DELETE /categories/{id}` | ADMIN, MERCHANT | 分类写 |
@@ -165,7 +167,8 @@ npm run dev
   - **`/checkout`、`/orders`、`/orders/:orderNo` 同样在 `beforeEnter` 里带 `redirect: to.fullPath`**；下单为整车结算（Checkout.vue），支付/取消用 `ElMessageBox.confirm` 弹窗，订单详情为独立页面 `OrderDetail.vue`
   - **`/shop-apply`（入驻申请）放在前台**：`/admin` 父守卫会把 USER 踢回前台，申请入驻的恰恰是 USER；Home/SpuDetail 顶栏对非后台用户显示「申请入驻」。`/admin/shop-audit`、`/admin/spu-audit` 子路由带 `meta.roles: ['ADMIN']`，`/admin` 父守卫校验后非 ADMIN 跳回 `/admin/dashboard`
   - **商家入驻/审核演示流程**：注册新账号 → `/shop-apply` 提交申请 → 管理员 `/admin/shop-audit` 通过（自动建店 + 绑 MERCHANT）→ **重新登录**拿新 role → 商家 `/admin/spu-publish` 发布商品（或 `POST /pmsSpu/publish`，shopId 自动取自己店铺）→ 管理员 `/admin/spu-audit` 审核通过即上架；`user(3)` 保留做买家演示
-  - **管理端页面**（`/admin` 子路由均带 `meta.roles` 校验）：`/admin/my-orders` + `/admin/spu-publish`（仅 MERCHANT；后者为发布商品表单：分类/品牌下拉、SKU 动态行、参数面板、图片上传、特点标签）、`/admin/all-orders` + `/admin/oper-log`（仅 ADMIN）、`/admin/orders/:orderNo`（ADMIN/MERCHANT 共用只读详情，数据来自 `GET /omsOrderMain/admin/{orderNo}`；商家详情只显示本店子单并额外显示「本店子单合计」）
+  - **管理端页面**（`/admin` 子路由均带 `meta.roles` 校验）：`/admin/my-orders` + `/admin/spu-publish`（仅 MERCHANT；后者为发布商品表单：分类/品牌下拉、SKU 动态行、参数面板、图片上传、特点标签）、`/admin/all-orders` + `/admin/oper-log`（仅 ADMIN）、`/admin/orders/:orderNo`（ADMIN/MERCHANT 共用详情，数据来自 `GET /omsOrderMain/admin/{orderNo}`；商家详情只显示本店子单并额外显示「本店子单合计」，且对 `sub.status=0` 的子单显示「发货」按钮；ADMIN 无发货按钮）
+  - **订单履约（P1-7）**：子单状态 0待发货→1已发货→2已收货（3退款中）；主单状态由后端按子单聚合（全部收货=4、全部发货=3、部分发货=2、否则 1；只更新 1/2/3 状态的主单）。商家在 `/admin/orders/:orderNo` 对 `status=0` 子单点「发货」，买家在 `/orders/:orderNo` 对 `status=1` 子单点「确认收货」；`/orders` 列表对主单 `status=2/3` 显示「去确认收货」并跳详情。发货/确认收货均先 `FOR UPDATE` 锁主单行再条件更新子单并聚合主单，失败信息见接口表
 - **登录成功后**：读 `route.query.redirect`，做三重校验（`startsWith('/')` && `!startsWith('//')` && `router.resolve(target).path !== '/login'`）后 `router.replace(redirect)`；无合法 redirect 时按角色 `router.replace` 到 `/admin` 或 `/`
 - **`router.replace` 而非 `push`**：登录页不进浏览器历史，后退不回登录页
 - 已知小瑕疵：`?redirect=/nope`（不存在的路径）通过校验后会被 catch-all 再导回 `/login`；`/spu/:id` 等的 `route.fullPath` 回跳正常
@@ -183,4 +186,5 @@ npm run dev
 - **商家查看自己待审商品详情**：公开 `GET /pmsSpu/{id}` 只返回已审核上架商品，商家待审商品在详情页 404；需另开 `GET /pmsSpu/admin/{id}`（ADMIN/MERCHANT + 归属校验）
 - **商家入驻审核页申请人信息**：`/umsShopApply/admin/page` 目前返回申请实体（含 userId），如需显示 username/nickname 需再批量查 sys_user
 - **订单 `sales` 统计**：下单/支付后可累加 `pms_spu.sales`（可选优化，未做）
+- **商家子订单列表**：`GET /omsOrderSub/shop/page`（MERCHANT 仅本店子单分页，P1-7b 延后；当前商家订单列表复用 `GET /omsOrderMain/admin/page` 主单列表）
 - **退款审核（#5b）**：`oms_refund_record` 申请/审核 + 回补库存/退款流水 + OrderDetail 退款入口，依赖订单退款流程，后置
